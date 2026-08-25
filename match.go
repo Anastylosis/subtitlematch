@@ -10,13 +10,13 @@ import (
 type Verdict string
 
 const (
-	// Confirmed: name and runtime agree, and no rival comes close.
+	// Confirmed means name and runtime agree, and no rival comes close.
 	Confirmed Verdict = "CONFIRMED"
-	// Likely: good evidence, but weaker on one axis.
+	// Likely means good evidence, but weaker on one axis.
 	Likely Verdict = "LIKELY"
-	// Ambiguous: several candidates are too close to separate safely.
+	// Ambiguous means several candidates are too close to separate safely.
 	Ambiguous Verdict = "AMBIGUOUS"
-	// Unmatched: nothing credible in the library.
+	// Unmatched means nothing credible in the library.
 	Unmatched Verdict = "UNMATCHED"
 )
 

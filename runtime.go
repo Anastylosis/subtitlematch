@@ -22,18 +22,18 @@ func Runtime(r io.Reader) (d time.Duration, ok bool) {
 	sc := bufio.NewScanner(r)
 	// Subtitle lines are short, but a malformed file can hold a very long one.
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	var max time.Duration
+	var latest time.Duration
 	for sc.Scan() {
 		for _, m := range cueTimeRe.FindAllStringSubmatch(sc.Text(), -1) {
-			if t, good := parseCue(m); good && t > max {
-				max = t
+			if t, good := parseCue(m); good && t > latest {
+				latest = t
 			}
 		}
 	}
-	if max == 0 {
+	if latest == 0 {
 		return 0, false
 	}
-	return max, true
+	return latest, true
 }
 
 func parseCue(m []string) (time.Duration, bool) {

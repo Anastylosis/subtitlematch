@@ -24,11 +24,11 @@ func NewVocab(names []string) *Vocab {
 		s := strings.Join(words, "")
 		// A single-word name must be longer, or a short common word
 		// ("molly", "vanity") captures every token starting with it.
-		min := 6
+		minLen := 6
 		if len(words) == 1 {
-			min = 8
+			minLen = 8
 		}
-		if len(s) >= min {
+		if len(s) >= minLen {
 			v.squashed[s] = true
 		}
 	}
