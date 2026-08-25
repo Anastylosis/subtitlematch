@@ -30,3 +30,11 @@ jobs:
       # package still compiles for each target.
       binary-name: subtitlematch
       main-package: .
+      # Custodian and MoanSubs import this on their own CI platforms; proving
+      # it builds and tests clean here first catches an OS-specific
+      # regression before either downstream does.
+      platform-tests: true
+      # Pure string/regexp/duration arithmetic on caller-supplied data --
+      # nothing here ever makes a network call, so the suite has to pass with
+      # none available.
+      offline-isolation: true
