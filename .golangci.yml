@@ -1,0 +1,69 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - gocyclo
+    - misspell
+    - revive
+
+  settings:
+    gocyclo:
+      # Match (match.go) is the one deliberate outlier at 34: additive
+      # multi-signal scoring that stays flat and readable as a sequence of
+      # independent checks, not nested branching. Refactoring it into smaller
+      # pieces would scatter the scoring rationale across functions rather
+      # than clarify it. 40 gates new outliers with a little headroom.
+      min-complexity: 40
+
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+          # A stuttering rename in a package other modules import is a breaking
+          # change, so the check stays off rather than inviting one.
+          arguments:
+            - disableStutteringCheck
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+
+  exclusions:
+    rules:
+      # Doc comments on test helpers add nothing to the public API surface.
+      - path: _test\.go$
+        linters:
+          - revive
+        text: '^(exported|package-comments|unused-parameter):'
+
+      # bodyclose in httpx_test.go is deliberate: the tests assert on the
+      # response of a httptest server that is torn down by the test itself.
+      - path: _test\.go$
+        linters:
+          - bodyclose
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
