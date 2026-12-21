@@ -30,6 +30,9 @@ jobs:
       # package still compiles for each target.
       binary-name: subtitlematch
       main-package: .
+      # go.mod's toolchain line builds the other jobs; this one checks the
+      # older go line it promises importers.
+      min-go: true
       # Custodian and MoanSubs import this on their own CI platforms; proving
       # it builds and tests clean here first catches an OS-specific
       # regression before either downstream does.
