@@ -301,15 +301,13 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		}
 		return ranked[a].Scene.ID < ranked[b].Scene.ID
 	})
+	// Decided on the full ranking: a rival cut from the list still counts.
+	verdict := decide(sub, ranked)
 	if len(ranked) > maxCandidates {
 		ranked = ranked[:maxCandidates]
 	}
 
-	return Match{
-		Subtitle:   sub,
-		Verdict:    decide(sub, ranked),
-		Candidates: ranked,
-	}
+	return Match{Subtitle: sub, Verdict: verdict, Candidates: ranked}
 }
 
 func hasCandidate(m map[int]*Candidate, i int) bool { _, ok := m[i]; return ok }
@@ -327,7 +325,8 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	}
 	var second float64
 	if len(ranked) > 1 {
-		second = ranked[1].Score
+		// A rival that scored below zero must not widen the gap.
+		second = max(ranked[1].Score, 0)
 	}
 	gap := top.Score - second
 
