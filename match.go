@@ -87,6 +87,8 @@ type Candidate struct {
 	NameSim float64
 	// Reasons explains the score in human terms, for the report.
 	Reasons []string
+
+	fit float64 // RuntimeFit, when both runtimes are known
 }
 
 // Match is the matcher's answer for a single subtitle.
@@ -281,7 +283,10 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		sc := &ix.scenes[i]
 		if sub.Runtime > 0 && sc.Duration > 0 {
 			fit, delta := RuntimeFit(sub.Runtime, sc.Duration)
-			c.Delta = delta
+			if -delta > window(sc.Duration, 20*time.Second, 0.05) {
+				fit = 0
+			}
+			c.Delta, c.fit = delta, fit
 			if fit > 0 {
 				c.Score += 45 * fit
 				c.Reasons = append(c.Reasons, "runtime "+signedSeconds(delta))
@@ -368,8 +373,8 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	gap := top.Score - second
 
 	runtimeKnown := sub.Runtime > 0 && top.Scene.Duration > 0
-	runtimeAgrees := runtimeKnown && top.Delta >= -20*time.Second && top.Delta <= 60*time.Second
-	runtimeContradicts := runtimeKnown && !runtimeAgrees
+	runtimeAgrees := runtimeKnown && top.fit >= fitAgrees
+	runtimeContradicts := runtimeKnown && top.fit == 0
 
 	// Runtime alone is not identification. In a library of 61k scenes, plenty
 	// of unrelated videos share any given length, so a weak name plus a lucky
@@ -379,7 +384,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	// A code or an exact filename is identification on its own; otherwise the
 	// name has to genuinely agree.
 	hardID := hasReason(top, "code") || hasReason(top, "filename match")
-	nameAgrees := top.NameSim >= 0.5
+	identified := hardID || top.NameSim >= 0.5
 
 	verdict := func() Verdict {
 		switch {
@@ -392,9 +397,11 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 			return Ambiguous
 		case hasReason(top, "filename match"):
 			return Confirmed
-		case top.Score >= 90 && gap >= 20 && (hardID || nameAgrees):
-			return Confirmed
-		case runtimeAgrees && top.Score >= 60 && gap >= 15 && (hardID || nameAgrees):
+		case !identified || top.Score < 45:
+			return Ambiguous
+		case runtimeKnown && !runtimeAgrees:
+			return Likely
+		case top.Score >= 90 && gap >= 20, runtimeAgrees && top.Score >= 60:
 			return Confirmed
 		default:
 			return Likely

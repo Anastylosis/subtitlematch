@@ -89,3 +89,22 @@ func TestMatch_UnreadableDateFallsBackToStem(t *testing.T) {
 		t.Errorf("reasons = %v, want the date from the stem", m.Best().Reasons)
 	}
 }
+
+func TestMatch_RuntimeWindowFollowsLength(t *testing.T) {
+	runVerdictCases(t, []verdictCase{
+		{"25 s subtitle, 80 s clip", []SceneRef{scene("1", "Garden Party Teaser", "", mins(1, 20))},
+			Subtitle{Stem: "Garden Party", Runtime: mins(0, 25)}, notActedOn, ""},
+		{"subtitle outlives a short clip", []SceneRef{scene("1", "Garden Party Teaser", "", mins(0, 30))},
+			Subtitle{Stem: "Garden Party", Runtime: mins(0, 45)}, notActedOn, ""},
+		{"film with 90 s of credits", []SceneRef{scene("1", "Quiet Harbor Lights at Dawn", "", mins(95, 0))},
+			Subtitle{Stem: "Quiet Harbor Lights", Runtime: mins(93, 30)}, []Verdict{Likely}, "1"},
+	})
+}
+
+// Likely is acted on by some callers, so it needs a name or a code too.
+func TestMatch_LikelyNeedsIdentification(t *testing.T) {
+	runVerdictCases(t, []verdictCase{
+		{"one shared word and a folder", []SceneRef{scene("1", "a", "Rainy Garden Walk With Old Friends Again", mins(5, 0), "Quinn Marsh")},
+			Subtitle{Stem: "Garden", Dirs: []string{"Quinn Marsh"}}, notActedOn, ""},
+	})
+}

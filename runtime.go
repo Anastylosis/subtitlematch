@@ -86,7 +86,8 @@ func parseCue(m []string) (time.Duration, bool) {
 // pairing rather than for it.
 //
 // Returns a score in [0,1] and the signed delta. A zero score means the
-// runtimes are incompatible.
+// runtimes are incompatible. The windows shrink with the scene: 55 seconds are
+// nothing in a film and most of a short clip.
 func RuntimeFit(subRuntime, sceneDur time.Duration) (score float64, delta time.Duration) {
 	if subRuntime <= 0 || sceneDur <= 0 {
 		return 0, 0
@@ -95,13 +96,22 @@ func RuntimeFit(subRuntime, sceneDur time.Duration) (score float64, delta time.D
 	switch {
 	case delta < -20*time.Second:
 		return 0, delta // subtitle runs well past the end of the video
-	case delta <= 20*time.Second:
+	case delta <= window(sceneDur, 20*time.Second, 0.05):
 		return 1, delta
-	case delta <= 60*time.Second:
-		return 0.6, delta
-	case delta <= 180*time.Second:
+	case delta <= window(sceneDur, 60*time.Second, 0.10):
+		return fitAgrees, delta
+	case delta <= window(sceneDur, 180*time.Second, 0.15):
 		return 0.25, delta
 	default:
 		return 0, delta
 	}
+}
+
+// fitAgrees is the lowest RuntimeFit score that counts as agreement. Below it
+// the runtime neither confirms nor contradicts: long credits look like that.
+const fitAgrees = 0.6
+
+// window is a share of the scene's length, at least 5 seconds and at most limit.
+func window(sceneDur, limit time.Duration, share float64) time.Duration {
+	return min(limit, max(5*time.Second, time.Duration(share*float64(sceneDur))))
 }
