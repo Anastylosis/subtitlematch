@@ -10,11 +10,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-var (
-	dateRe = regexp.MustCompile(`(20\d{2})[-_.](\d{2})[-_.](\d{2})`)
-	// langExtRe is the language part of <stem>.<lang>.srt.
-	langExtRe = regexp.MustCompile(`(?i)[._-](en|es|jp|ja|zh|cn|ko|fr|de|it|pt|ru|uk|nl|eng|spa|jpn|chi)$`)
-)
+var dateRe = regexp.MustCompile(`(20\d{2})[-_.](\d{2})[-_.](\d{2})`)
 
 // subDate pulls a YYYY-MM-DD date out of a filename stem, if present.
 func subDate(stem string) string {

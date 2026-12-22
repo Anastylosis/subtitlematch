@@ -12,8 +12,15 @@ import (
 var (
 	seasonEpisodeRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])s(\d{1,2})[\s._-]*e(\d{1,3})(?:[^0-9]|$)`)
 	numberedRe      = regexp.MustCompile(`(?i)(?:^|[^a-z])(part|pt|vol|volume|chapter|season|episode|ep|disc|cd)[\s._+-]*(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|viii|vii|vi|iv|v|ix|x|iii|ii|i)(?:[^a-z0-9]|$)`)
+	// "E05" and "1x05" on their own.
+	episodeRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:e|(\d{1,2})x)(\d{2,3})(?:[^a-z0-9]|$)`)
+	// "Part A" closing a name, and the halves of a code: QZX-123A, qzx00123hhb1.
+	letterPartRe = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:part|pt|cd|disc)[\s._+-]*([a-f])$`)
+	codeHalfRe   = regexp.MustCompile(`(?i)(?:^|[^a-z])[a-z]{2,6}(?:[-_ ]?\d{3,5}([a-f])|0\d{4}[a-z]{1,4}(\d))(?:[^a-z0-9]|$)`)
+	// "05 - Quiet Harbor" and "Quiet Harbor - 05 - Paper Lantern".
+	betweenRe = regexp.MustCompile(`(?:^\s*|\s-\s)(\d{1,3})\s-\s`)
 	// trailingRe is a bare number closing a name: "Quiet Harbor 3".
-	trailingRe = regexp.MustCompile(`[^\s_.+#-][\s_.+#-]+(\d{1,3})$`)
+	trailingRe = regexp.MustCompile(`[^\s_.+#-][\s_.+#-]+(\d{1,3}|I{2,3}|I[VX]|VI{1,3})$`)
 
 	// What may follow a trailing number, or look like one.
 	anyDateRe    = regexp.MustCompile(`\d{2,4}[-_.]\d{2}[-_.]\d{2,4}`)
@@ -52,33 +59,84 @@ func nameNumbers(names ...string) numbers {
 		if !isDigitIn(name) && !strings.ContainsAny(name, " _.-") {
 			continue
 		}
+		name = cutLong(name)
 		for _, m := range seasonEpisodeRe.FindAllStringSubmatch(name, -1) {
 			out.add("season", m[1])
 			out.add("episode", m[2])
 		}
-		// Separators may be shared by neighbours, so search on from each number.
-		for rest := name; ; {
-			m := numberedRe.FindStringSubmatchIndex(rest)
-			if m == nil {
-				break
+		for _, m := range episodeRe.FindAllStringSubmatch(name, -1) {
+			if m[1] != "" {
+				out.add("season", m[1])
 			}
-			kind := strings.ToLower(rest[m[2]:m[3]])
+			out.add("episode", m[2])
+		}
+		eachNumbered(name, func(kindAt, valueAt, end int) {
+			kind := strings.ToLower(strings.TrimRight(name[kindAt:valueAt], " \t\r\n\f\v._+-"))
 			if k, ok := numberKinds[kind]; ok {
 				kind = k
 			}
-			out.add(kind, rest[m[4]:m[5]])
-			rest = rest[m[5]:]
+			out.add(kind, name[valueAt:end])
+		})
+		for _, m := range codeHalfRe.FindAllStringSubmatch(name, -1) {
+			out.add("code part", letterNumber(m[1])+m[2])
 		}
 		// "(1)" is what a browser adds to a second download, not a number.
-		s := langExtRe.ReplaceAllString(name, "")
+		s := stripTail(name)
 		s = anyDateRe.ReplaceAllString(s, "|")
 		s = resolutionRe.ReplaceAllString(s, "|")
 		s = strings.TrimRight(bracketsRe.ReplaceAllString(s, " "), " _.+-|")
-		if m := trailingRe.FindStringSubmatch(s); m != nil && !endsCode(name, m[1]) {
+		if m := letterPartRe.FindStringSubmatch(s); m != nil {
+			out.add("part", letterNumber(m[1]))
+		}
+		if m := betweenRe.FindStringSubmatch(s); m != nil {
+			out.add("", m[1])
+		}
+		if m := trailingRe.FindStringSubmatch(s); m != nil && !lineCounts[m[1]] && !endsCode(name, m[1]) {
 			out.add("", m[1])
 		}
 	}
 	return out
+}
+
+// lineCounts are resolutions written without their p.
+var lineCounts = wordSet("360 480 540 576 720")
+
+// letterNumber turns a to f into 1 to 6.
+func letterNumber(s string) string {
+	if s == "" {
+		return ""
+	}
+	return strconv.Itoa(int(s[0]|0x20-'a') + 1)
+}
+
+// eachNumbered finds "Part 2", "Episode 05" and the like. Neighbours may share a
+// separator, so each search goes on right after the last number.
+func eachNumbered(s string, found func(kindAt, valueAt, end int)) {
+	for from := 0; ; {
+		m := numberedRe.FindStringSubmatchIndex(s[from:])
+		if m == nil {
+			return
+		}
+		found(from+m[2], from+m[4], from+m[5])
+		from += m[5]
+	}
+}
+
+// cutNumbers takes out what nameNumbers reads with a word beside it. Two
+// spellings of one episode must not differ in their title words.
+func cutNumbers(s string) string {
+	if !isDigitIn(s) && !strings.ContainsAny(s, " _.-") {
+		return s
+	}
+	var b strings.Builder
+	last := 0
+	eachNumbered(s, func(kindAt, _, end int) {
+		b.WriteString(s[last:kindAt])
+		last = end
+	})
+	b.WriteString(s[last:])
+	s = seasonEpisodeRe.ReplaceAllString(b.String(), " ")
+	return episodeRe.ReplaceAllString(s, " ")
 }
 
 // endsCode reports that the number belongs to a code, which is compared as one.
@@ -112,5 +170,42 @@ func (n numbers) compare(other numbers) (agree bool, conflict string) {
 		}
 		agree = true
 	}
-	return agree, ""
+	if agree {
+		return true, ""
+	}
+	// "Diary - 05" and "Diary S01E06" number the same thing in two ways.
+	for _, pair := range [][2]numbers{{n, other}, {other, n}} {
+		bare, named := pair[0][""], pair[1]
+		if len(bare) == 0 {
+			continue
+		}
+		for _, k := range []string{"episode", "part"} {
+			if len(named[k]) == 0 {
+				continue
+			}
+			for v := range bare {
+				if named[k][v] {
+					return true, ""
+				}
+			}
+			return false, k + " number"
+		}
+	}
+	return false, ""
+}
+
+// laterInSeries reports a number above one: the name is of a sequel, a second
+// part or a later episode.
+func (n numbers) laterInSeries() bool {
+	for kind, values := range n {
+		if kind == "season" || kind == "code part" {
+			continue
+		}
+		for v := range values {
+			if v > 1 {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -25,6 +25,18 @@ func TestTokens(t *testing.T) {
 		"夏の海 01":                                    "の海 夏の",
 		"がぎ":                                        "がぎ",
 		"Тихая гавань":                              "гавань тихая",
+		"Quiet.Harbor.Compilation":                  "compilation harbor quiet",
+		"Stepsisters Share":                         "share sis",
+		"Mountain.Diary.S02E05":                     "diary mountain",
+		"Mountain Diary Season 02 Episode 05":       "diary mountain",
+		"Mountain Diary 1x05":                       "diary mountain",
+		"Nesting Season":                            "nesting season",
+		"Harbor [dQw4w9WgXcQ]":                      "harbor",
+		"Harbor [Compilation]":                      "compilation harbor",
+		"Harbor-iPhone15":                           "harbor iphone15",
+		"Quiet.Harbor.2160p.UHD.HDR10.DTS-HD.MA":    "harbor quiet",
+		"Tai-Chi":                                   "chi tai",
+		"Quiet Harbor.pt-BR.forced":                 "harbor quiet",
 		"":                                          "",
 	} {
 		if got := strings.Join(sortedKeys(Tokens(in)), " "); got != want {
@@ -43,6 +55,9 @@ func TestCodes_Shapes(t *testing.T) {
 		"3DQZX-0123":                        "DQZX-123",
 		"13qzx00367hhb":                     "QZX-367",
 		"example.com@13qzx00367hhb":         "QZX-367",
+		"QZX-123ch":                         "QZX-123",
+		"QZX-123.Compass.Hidden":            "QZX-123",
+		"Harbor.UHD.HDR10.x265-GRP":         "",
 		"Harbor Lights Day 12":              "",
 		"Silent Night 2019":                 "",
 		"Mountain Diary Season 02":          "",
@@ -61,12 +76,38 @@ func TestCodes_Shapes(t *testing.T) {
 	}
 	for in, want := range map[string]strength{
 		"QZX-123": strongCode, "QZX 123": strongCode, "qzx-123": strongCode,
-		"Quiet-harbor-120": weakCode, "SUMMER-2024": weakCode, "qzx123": weakCode,
+		"Quiet-harbor-120": weakCode, "PAPER_HARBOR_120": weakCode, "SUMMER-2024": weakCode, "qzx123": weakCode,
 	} {
 		for code, got := range findCodes(in) {
 			if got != want {
 				t.Errorf("%q: %s has strength %d, want %d", in, code, got, want)
 			}
+		}
+	}
+}
+
+func TestSplitLang(t *testing.T) {
+	for in, want := range map[string][2]string{
+		"clip.en":           {"clip", "en"},
+		"clip.eng":          {"clip", "en"},
+		"clip-jp":           {"clip", "ja"},
+		"clip.pl":           {"clip", "pl"},
+		"clip.pt-BR.forced": {"clip", "pt"},
+		"clip.zh_Hans.sdh":  {"clip", "zh"},
+		"clip.en.hi":        {"clip", "en"},
+		"clip.forced.en":    {"clip", "en"},
+		"clip.forced":       {"clip.forced", ""},
+		"clip.hi":           {"clip.hi", ""},
+		"Tai-Chi":           {"Tai-Chi", ""},
+		"Love-It":           {"Love-It", ""},
+		"Made.in.UK":        {"Made.in.UK", ""},
+		"clip":              {"clip", ""},
+		".en":               {".en", ""},
+		"-en":               {"-en", ""},
+		"":                  {"", ""},
+	} {
+		if base, lang := SplitLang(in); base != want[0] || lang != want[1] {
+			t.Errorf("SplitLang(%q) = %q, %q, want %q", in, base, lang, want)
 		}
 	}
 }
@@ -111,11 +152,11 @@ func FuzzSubtitleText(f *testing.F) {
 // Names come from strangers in some callers, so cost must follow length.
 func TestMatch_HostileNamesStayCheap(t *testing.T) {
 	for _, unit := range []string{".en", "(1)", "(transcribed", "QZX-123 ", "part 1 ", "a", "夏", "_C3_A9", "-hwAFtAGB"} {
-		s := "x" + strings.Repeat(unit, 16384/len(unit))
+		s := "x" + strings.Repeat(unit, 1<<18/len(unit))
 		start := time.Now()
 		NewIndex([]SceneRef{{Stem: s}}, testVocab()).Match(Subtitle{Stem: s}, 5)
 		if took := time.Since(start); took > 3*time.Second {
-			t.Errorf("a 16 KB name of %q took %v", unit, took)
+			t.Errorf("a 256 KB name of %q took %v", unit, took)
 		}
 	}
 }

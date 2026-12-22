@@ -6,7 +6,7 @@
 // <stem>.<lang>.srt. Reconnecting the two is not string comparison — the names
 // often share nothing — so the matcher combines studio/JAV codes, normalised
 // title tokens, and the subtitle's own runtime against the scene duration.
-// Runtime is the decisive signal.
+// The name or a code says which video it may be; the runtime confirms or refutes.
 //
 // Nothing here talks to a media manager, database or filesystem. The input is
 // filenames, durations and subtitle contents; the output is a verdict per
@@ -33,15 +33,18 @@ var (
 	// What tools add to the end of a name, taken off until none is left.
 	transcribedRe = regexp.MustCompile(`(?i)\(\s*transcribed\b[^)]*\)?\s*$`)
 	copyRe        = regexp.MustCompile(`\s*\(\d{1,2}\)\s*$`)
-	langTailRe    = regexp.MustCompile(`(?i)([-_.]+(en|es|jp|ja|zh|cn|ko|fr|de|it|pt|ru|uk|nl|eng|jpn|chi)|\.spa)\s*$`)
 	groupRe       = regexp.MustCompile(`(?i)\b([xh][. ]?26[45]|hevc|avc|xvid|divx)-[a-z0-9]+$`)
 	// An opaque 8-character id, "-hwAFtAGB". Words have 8 letters too, so
 	// looksRandom decides.
 	idTailRe = regexp.MustCompile(`[-_]([A-Za-z0-9]{8})$`)
+	// The 11-character id a common downloader adds, "[dQw4w9WgXcQ]".
+	idBracketRe = regexp.MustCompile(`\s*\[([A-Za-z0-9_-]{11})\]$`)
+	// Words looksRandom would take for an id: "iPhone15", "Part1of2".
+	wordTailRe = regexp.MustCompile(`^([a-z]?[A-Z][a-z]{3,}\d*|(?i:part)\d+of\d+)$`)
 
-	domainRe = regexp.MustCompile(`(?i)\b[a-z0-9]+\.com@?`)
+	domainRe = regexp.MustCompile(`(?i)\b[a-z0-9]+\.com(?:[^a-z0-9]|$)`)
 	// Release tags that span separators; single words are in noiseWords.
-	tagRe = regexp.MustCompile(`(?i)\b(web[-. ]?(dl|rip)|blu-ray|sub[\s-]?merge|[xh][. ]26[45]|(ddp?|aac|e?ac3|dts)[. ]?\d[. ]\d)\b`)
+	tagRe = regexp.MustCompile(`(?i)\b(dts[-. ]?hd([-. ]?ma)?|web[-. ]?(dl|rip)|blu-ray|sub[\s-]?merge|[xh][. ]26[45]|(ddp?|aac|e?ac3|dts)[. ]?\d[. ]\d)\b`)
 	// Resolutions and sound formats with a number stuck to them.
 	noiseWordRe = regexp.MustCompile(`^(\d{3,4}[pi]\d*|[248]k|\d+bit|(ddp?|aac|e?ac3|dts)\d+)$`)
 
@@ -51,12 +54,12 @@ var (
 
 var noiseWords = wordSet(`compressed whisper fhd uhd hd webdl webrip bluray brrip
 	bdrip dvdrip hdrip hdtv remux x264 x265 h264 h265 hevc avc xvid divx aac ac3
-	eac3 ddp dts`)
+	eac3 ddp dts hdr hdr10 sdr dv truehd atmos repack`)
 
-// stopWords are too common to carry meaning in a title. Part, pt and vol are
-// here because nameNumbers compares them.
+// stopWords are too common to carry meaning in a title. Part, pt, vol and the
+// Roman numerals are here because nameNumbers compares them.
 var stopWords = wordSet(`the an and with your you my me of to in on for is it at
-	by from part pt vol`)
+	by from part pt vol ii iii iv vi vii viii ix`)
 
 // synonyms fold the vocabulary that differs between a subtitle's name and the
 // scene title for the same video.
@@ -116,9 +119,24 @@ func hexDigit(c byte) byte {
 	return c - '0'
 }
 
+// maxName is far above what a file system allows. Names come from strangers in
+// some callers, and reading one costs time by its length.
+const maxName = 4096
+
+func cutLong(s string) string {
+	if len(s) <= maxName {
+		return s
+	}
+	n := maxName
+	for n > maxName-utf8.UTFMax && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
 // stripTail undoes escapes and takes off what tools add to the end of a name.
 func stripTail(s string) string {
-	s = unescapeHex(s)
+	s = unescapeHex(cutLong(s))
 	s = strings.ReplaceAll(s, "+", " ")
 	s = strings.TrimSpace(strings.ReplaceAll(s, "%20", " "))
 	// A real name carries a few of these. The limit keeps a hostile one cheap.
@@ -128,11 +146,14 @@ func stripTail(s string) string {
 			s = transcribedRe.ReplaceAllString(s, "")
 			s = copyRe.ReplaceAllString(s, "")
 		}
-		s = langTailRe.ReplaceAllString(s, "")
+		s, _ = SplitLang(s)
 		if strings.Contains(s, "-") {
 			s = groupRe.ReplaceAllString(s, "")
 		}
 		if m := idTailRe.FindStringSubmatch(s); m != nil && looksRandom(m[1]) {
+			s = s[:len(s)-len(m[0])]
+		}
+		if m := idBracketRe.FindStringSubmatch(s); m != nil && looksRandom(m[1]) {
 			s = s[:len(s)-len(m[0])]
 		}
 		if s = strings.TrimSpace(s); s == before {
@@ -146,6 +167,9 @@ func stripTail(s string) string {
 // "Season02": capitals run together inside a mixed-case word or follow a small
 // first letter, or digits and letters alternate more than once.
 func looksRandom(id string) bool {
+	if wordTailRe.MatchString(id) {
+		return false
+	}
 	var capitals, lower, changes int
 	run := 0
 	for i := 0; i < len(id); i++ {
@@ -197,10 +221,7 @@ func Tokens(s string) map[string]bool { return tokensOf(stripTail(s)) }
 
 func tokensOf(stripped string) map[string]bool {
 	out := map[string]bool{}
-	for _, w := range words(stripTags(stripped)) {
-		if rest, ok := strings.CutPrefix(w, "step"); ok && (rest == "" || stepKin[rest]) {
-			w = rest
-		}
+	for _, w := range words(stripTags(cutNumbers(stripped))) {
 		if stopWords[w] || noiseWords[w] || isAllDigits(w) || isDigitIn(w) && noiseWordRe.MatchString(w) {
 			continue
 		}
@@ -208,6 +229,11 @@ func tokensOf(stripped string) map[string]bool {
 			continue
 		}
 		w = singular(w)
+		if rest, ok := strings.CutPrefix(w, "step"); ok && (rest == "" || stepKin[rest]) {
+			if w = rest; w == "" {
+				continue
+			}
+		}
 		if syn, ok := synonyms[w]; ok {
 			w = syn
 		}

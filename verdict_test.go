@@ -127,6 +127,71 @@ func TestMatch_SeriesNumbers(t *testing.T) {
 	})
 }
 
+// Another video of the same series is worse than no match.
+func TestMatch_OtherOfASeries(t *testing.T) {
+	one := func(stem string) []SceneRef { return []SceneRef{scene("1", stem, "", mins(22, 10))} }
+	sub := func(stem string) Subtitle { return Subtitle{Stem: stem, Runtime: mins(22, 5)} }
+	cautious := []Verdict{Likely, Ambiguous, Unmatched}
+	runVerdictCases(t, []verdictCase{
+		{"halves of a code", one("QZX-123B"), sub("QZX-123A"), notActedOn, ""},
+		{"code with and without a letter", one("QZX-123"), sub("QZX-123C"), []Verdict{Confirmed}, "1"},
+		{"halves of a padded code", one("13qzx00367hhb2"), sub("13qzx00367hhb1"), notActedOn, ""},
+		{"part letters", one("Quiet Harbor Part B"), sub("Quiet Harbor Part A"), notActedOn, ""},
+		{"episode alone", one("Quiet Harbor Lights E06"), sub("Quiet Harbor Lights E05"), notActedOn, ""},
+		{"season x episode", one("Quiet Harbor Lights 1x06"), sub("Quiet Harbor Lights 1x05"), notActedOn, ""},
+		{"roman numbers", one("Quiet Harbor III"), sub("Quiet Harbor II"), notActedOn, ""},
+		{"bare number and episode", one("Mountain.Diary.S01E06.1080p.WEB.h264-GRP"), sub("Mountain Diary - 05"), notActedOn, ""},
+		{"bare number, same episode", one("Mountain.Diary.S01E05.1080p.WEB.h264-GRP"), sub("Mountain Diary - 05"), []Verdict{Confirmed}, "1"},
+		{"number in the middle", one("[Kumo] Quiet Harbor - 06 - Paper Boats"), sub("[Kumo] Quiet Harbor - 05 - Paper Lantern"), notActedOn, ""},
+		{"number in front", one("06 - Quiet Harbor"), sub("05 - Quiet Harbor"), notActedOn, ""},
+		{"sequel, only the first is there", one("Quiet Harbor"), sub("Quiet Harbor 2"), cautious, ""},
+		{"one episode, two spellings", one("Mountain Diary Season 02 Episode 05"), sub("Mountain.Diary.S02E05"), []Verdict{Confirmed}, "1"},
+		{"its part is missing, a shorter title is there", []SceneRef{scene("1", "Garden Velvet Secret Part 1", "", mins(20, 0)), scene("2", "Garden Velvet", "", mins(22, 10))},
+			sub("Garden Velvet Secret Part 3"), notActedOn, ""},
+		{"its code is missing, a like title is there", []SceneRef{scene("1", "QZX-123 Quiet Harbor Lights", "", mins(20, 0)), scene("2", "Quiet Harbor Lights Again", "", mins(22, 10))},
+			sub("QZX-124 Quiet Harbor Lights"), notActedOn, ""},
+	})
+}
+
+func TestMatch_ShortAndSharedNames(t *testing.T) {
+	one := func(stem string) []SceneRef { return []SceneRef{scene("1", stem, "", mins(22, 10))} }
+	runVerdictCases(t, []verdictCase{
+		{"number for a name", one("01"), Subtitle{Stem: "01"}, notActedOn, ""},
+		{"number for a name, same length", one("01"), Subtitle{Stem: "01", Runtime: mins(22, 5)}, []Verdict{Likely}, "1"},
+		{"one plain word", one("video"), Subtitle{Stem: "video"}, []Verdict{Likely}, "1"},
+		{"one plain word, same length", one("video"), Subtitle{Stem: "video", Runtime: mins(22, 5)}, []Verdict{Confirmed}, "1"},
+		{"last word looks like a language", one("Tai"), Subtitle{Stem: "Tai-Chi"}, []Verdict{Likely, Ambiguous, Unmatched}, ""},
+		{"exact name, but the title fits another of the right length",
+			[]SceneRef{scene("1", "Paper Compass", "", mins(37, 33)), scene("2", "River Stone - Paper Compass", "", mins(35, 39), "River Stone")},
+			Subtitle{Stem: "Paper Compass", Runtime: mins(35, 33), Dirs: []string{"River Stone"}}, notActedOn, ""},
+		{"one event number, other titles", one("UFC 300 Main Card Late Fights"), Subtitle{Stem: "UFC 300 Early Prelims", Runtime: mins(22, 5)},
+			[]Verdict{Likely, Ambiguous}, ""},
+	})
+}
+
+func TestMatch_SubtitleEndsEarly(t *testing.T) {
+	coded := []SceneRef{scene("1", "QZX-123 Quiet Harbor Lights", "", mins(30, 0))}
+	named := []SceneRef{scene("1", "Quiet Harbor Lights", "", mins(30, 0))}
+	runVerdictCases(t, []verdictCase{
+		{"code and name", coded, Subtitle{Stem: "QZX-123 Quiet Harbor Lights (1)", Runtime: mins(21, 0)}, []Verdict{Likely}, "1"},
+		{"full name", named, Subtitle{Stem: "Quiet Harbor Lights (1)", Runtime: mins(21, 0)}, []Verdict{Likely}, "1"},
+		{"less than half", named, Subtitle{Stem: "Quiet Harbor Lights (1)", Runtime: mins(12, 0)}, notActedOn, ""},
+		{"part of the name", named, Subtitle{Stem: "Quiet Harbor Boats", Runtime: mins(21, 0)}, notActedOn, ""},
+		{"runs past the end", named, Subtitle{Stem: "Quiet Harbor Lights (1)", Runtime: mins(35, 0)}, notActedOn, ""},
+	})
+}
+
+func TestMatch_CreatorNamesAreNoTitle(t *testing.T) {
+	runVerdictCases(t, []verdictCase{
+		{"performer in the filename", []SceneRef{scene("1", "Quinn Marsh - Taxi Garden", "", mins(27, 21), "Quinn Marsh")},
+			Subtitle{Stem: "Taxi Garden full video", Runtime: mins(27, 18)}, []Verdict{Confirmed}, "1"},
+		{"handle for a performer", []SceneRef{scene("1", "x", "Prom Night", mins(10, 0), "River Stone"), scene("2", "y", "Prom Night", mins(10, 0), "Quinn Marsh")},
+			Subtitle{Stem: "quinnmarshxxx_Prom-Night", Runtime: mins(9, 58)}, []Verdict{Confirmed}, "2"},
+		{"nothing but the name", []SceneRef{scene("1", "Quinn Marsh - Taxi Garden", "", mins(10, 0), "Quinn Marsh")},
+			Subtitle{Stem: "Quinn Marsh", Runtime: mins(9, 58)}, notActedOn, ""},
+	})
+}
+
 func TestNameNumbers(t *testing.T) {
 	for name, want := range map[string]numbers{
 		"Quiet Harbor Part Two":            {"part": {2: true}},
@@ -138,6 +203,17 @@ func TestNameNumbers(t *testing.T) {
 		"Harbor (transcribed on 1) (2)":    {},
 		"Harbor 2024":                      {},
 		"Partial Volcano Epic Discovery 1": {"": {1: true}},
+		"Quiet Harbor III":                 {"": {3: true}},
+		"Quiet Harbor 720":                 {},
+		"Quiet Harbor E05":                 {"episode": {5: true}},
+		"Quiet Harbor 1x05":                {"season": {1: true}, "episode": {5: true}},
+		"Quiet Harbor 1920x1080":           {},
+		"Quiet Harbor Part B":              {"part": {2: true}},
+		"QZX-123B":                         {"code part": {2: true}},
+		"13qzx00367hhb2":                   {"code part": {2: true}},
+		"[Kumo] Quiet - 05 - Boats [720p]": {"": {5: true}},
+		"05 - Quiet Harbor":                {"": {5: true}},
+		"Quiet-Harbor---10-hwAFtAGB":       {"": {10: true}},
 	} {
 		if got := nameNumbers(name); !reflect.DeepEqual(got, want) {
 			t.Errorf("nameNumbers(%q) = %v, want %v", name, got, want)

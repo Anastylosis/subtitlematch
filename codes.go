@@ -3,15 +3,18 @@ package subtitlematch
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var (
 	// codeRe finds letters and digits that may be a code; codeStrength decides.
 	codeRe = regexp.MustCompile(`([A-Za-z]{2,6})([-_ ]?)(\d{2,7})`)
 	// Codes the general shape misses.
-	fc2Re  = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])fc2[-_ ]*(?:ppv[-_ ]*)?(\d{5,7})(?:[^0-9]|$)`)
-	t28Re  = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])t28[-_ ]?(\d{3})(?:[^0-9]|$)`)
-	yearRe = regexp.MustCompile(`^(19|20)\d{2}$`)
+	fc2Re = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])fc2[-_ ]*(?:ppv[-_ ]*)?(\d{5,7})(?:[^0-9]|$)`)
+	t28Re = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])t28[-_ ]?(\d{3})(?:[^0-9]|$)`)
+	// QZX-123ch and QZX-123uc carry subtitles of their own.
+	subtitledRe = regexp.MustCompile(`(?i)^(ch|uc)(?:[^a-z0-9]|$)`)
+	yearRe      = regexp.MustCompile(`^(19|20)\d{2}$`)
 )
 
 // notCodes are words often followed by a number. Kept short on purpose: a real
@@ -21,6 +24,7 @@ var notCodes = wordSet(`mp av ppv hd uhd sd fps web part pt vol cd ep day night 
 	the and no nr num number agent room route take round level class grade age
 	aged over under test file img dsc vid mov cam ver rev set act lesson track
 	disc title only just hevc xvid ddp aac dts
+	hdr sdr dv truehd
 	jan feb mar apr may jun jul aug sep sept oct nov dec march april june july
 	august`)
 
@@ -98,11 +102,15 @@ func codeStrength(before, letters, sep, digits, after string) strength {
 	if sep == "" && len(digits) == 5 && digits[0] == '0' && !notCodes[lower] {
 		return strongCode
 	}
-	// One letter may follow, as in ABP-123C.
-	if isLetter(next) && (isLetter(next2) || isDigit(next2)) {
+	// One letter may follow, as in QZX-123C, or a mark for subtitles.
+	if isLetter(next) && (isLetter(next2) || isDigit(next2)) && (sep != "-" || !subtitledRe.MatchString(after)) {
 		return notACode
 	}
 	upper := letters == strings.ToUpper(letters)
+	// In a name all in capitals they prove nothing: "PAPER_HARBOR_120".
+	if upper && sep != "-" && hasLetter(before) && before == strings.ToUpper(before) && after == strings.ToUpper(after) {
+		upper = false
+	}
 	year := yearRe.MatchString(digits)
 	switch {
 	case notCodes[lower] && (!months[lower] || sep != "-" || len(digits) != 3):
@@ -120,5 +128,7 @@ func codeStrength(before, letters, sep, digits, after string) strength {
 	}
 	return weakCode
 }
+
+func hasLetter(s string) bool { return strings.IndexFunc(s, unicode.IsLetter) >= 0 }
 
 func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
