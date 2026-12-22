@@ -51,6 +51,7 @@ type SceneRef struct {
 	stemKey string
 	date    time.Time
 	dateOK  bool
+	numbers numbers
 }
 
 // Subtitle is one loose subtitle file to place.
@@ -146,6 +147,7 @@ func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
 		s.titleContent, _ = vocab.Split(Tokens(s.Title))
 		s.stemContent, _ = vocab.Split(Tokens(s.Stem))
 		s.date, s.dateOK = parseDate(s.Date)
+		s.numbers = nameNumbers(s.Stem, s.Title)
 		if s.stemKey = stemKey(s.Stem); s.stemKey != "" {
 			idx.byStem[s.stemKey] = append(idx.byStem[s.stemKey], i)
 		}
@@ -173,6 +175,7 @@ func (ix *Index) Len() int { return len(ix.scenes) }
 //	exact stem match   +100  (the subtitle is already named after the video)
 //	title similarity   +0..70 (token F1)
 //	runtime agreement  +0..45, and a contradiction subtracts 30
+//	part/episode number +10, and a different one subtracts 40
 //	matching date (±2d) +25, and a disagreement beyond that subtracts 40
 func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	if maxCandidates <= 0 {
@@ -279,8 +282,16 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		}
 	}
 
+	subNumbers := nameNumbers(sub.Stem)
 	for i, c := range scores {
 		sc := &ix.scenes[i]
+		if agree, conflict := subNumbers.compare(sc.numbers); conflict != "" {
+			c.Score -= 40
+			c.Reasons = append(c.Reasons, "different "+conflict)
+		} else if agree {
+			c.Score += 10
+			c.Reasons = append(c.Reasons, "same number")
+		}
 		if sub.Runtime > 0 && sc.Duration > 0 {
 			fit, delta := RuntimeFit(sub.Runtime, sc.Duration)
 			if -delta > window(sc.Duration, 20*time.Second, 0.05) {
@@ -388,7 +399,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 
 	verdict := func() Verdict {
 		switch {
-		case gap < 15:
+		case gap < 15, hasReason(top, "different"):
 			return Ambiguous
 		case runtimeContradicts && hasReason(top, "filename match"):
 			// Named after this video, yet not made for this cut of it.

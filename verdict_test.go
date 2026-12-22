@@ -1,6 +1,7 @@
 package subtitlematch
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -107,4 +108,39 @@ func TestMatch_LikelyNeedsIdentification(t *testing.T) {
 		{"one shared word and a folder", []SceneRef{scene("1", "a", "Rainy Garden Walk With Old Friends Again", mins(5, 0), "Quinn Marsh")},
 			Subtitle{Stem: "Garden", Dirs: []string{"Quinn Marsh"}}, notActedOn, ""},
 	})
+}
+
+func TestMatch_SeriesNumbers(t *testing.T) {
+	part1 := scene("1", "Quiet-Harbor-Part-1", "", mins(20, 5))
+	part3 := scene("3", "Quiet-Harbor-Part-3", "", mins(20, 4))
+	runVerdictCases(t, []verdictCase{
+		{"only another part", []SceneRef{part1}, Subtitle{Stem: "Quiet Harbor Part 3", Runtime: mins(20, 1)}, notActedOn, ""},
+		{"right part among others", []SceneRef{part1, part3}, Subtitle{Stem: "Quiet Harbor pt.III", Runtime: mins(20, 1)}, []Verdict{Confirmed}, "3"},
+		{"other episode", []SceneRef{scene("1", "Mountain Diary Season 02 Episode 06", "", mins(42, 10))},
+			Subtitle{Stem: "Mountain Diary S02E05", Runtime: mins(42, 0)}, notActedOn, ""},
+		{"other trailing number", []SceneRef{scene("1", "Show_01_03", "", mins(22, 0))},
+			Subtitle{Stem: "Show_01_02", Runtime: mins(21, 50)}, notActedOn, ""},
+		{"other code of one studio", []SceneRef{scene("1", "ABCD-591", "", mins(120, 0))},
+			Subtitle{Stem: "ABCD-590-en", Runtime: mins(119, 55)}, notActedOn, ""},
+		{"download copy of a part", []SceneRef{scene("1", "Quiet-Harbor-Part-2", "", mins(20, 5))},
+			Subtitle{Stem: "Quiet Harbor Part 2 (1)", Runtime: mins(20, 1)}, []Verdict{Confirmed}, "1"},
+	})
+}
+
+func TestNameNumbers(t *testing.T) {
+	for name, want := range map[string]numbers{
+		"Quiet Harbor Part Two":            {"part": {2: true}},
+		"Diary Season 02 Episode 05":       {"season": {2: true}, "episode": {5: true}, "": {5: true}},
+		"Diary.S02E05.1080p":               {"season": {2: true}, "episode": {5: true}},
+		"Quiet Harbor 07 [1080p]":          {"": {7: true}},
+		"2023-05-23_Studio-Harbor_1080p":   {},
+		"Harbor 2023_05_23":                {},
+		"Harbor (transcribed on 1) (2)":    {},
+		"Harbor 2024":                      {},
+		"Partial Volcano Epic Discovery 1": {"": {1: true}},
+	} {
+		if got := nameNumbers(name); !reflect.DeepEqual(got, want) {
+			t.Errorf("nameNumbers(%q) = %v, want %v", name, got, want)
+		}
+	}
 }
