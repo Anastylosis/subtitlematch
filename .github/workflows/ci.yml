@@ -30,6 +30,9 @@ jobs:
       # package still compiles for each target.
       binary-name: subtitlematch
       main-package: .
+      check-tidy: true
+      # Blocks a breaking API change once the module has released v1.
+      api-compat: fail
       # go.mod's toolchain line builds the other jobs; this one checks the
       # older go line it promises importers.
       min-go: true
