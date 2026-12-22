@@ -19,128 +19,195 @@ package subtitlematch
 import (
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
+
+// KeyVersion changes whenever Tokens or Codes may return something else for the
+// same name. A caller that stores their output must compute it again then.
+const KeyVersion = 2
 
 var (
-	// Junk that download tools, transcribers and re-encoders bolt onto names.
-	noisePatterns = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)\+?\(transcribed\+?on[^)]*\)`),
-		regexp.MustCompile(`(?i)\(\d+\)\s*$`),
-		regexp.MustCompile(`(?i)\bcompressed\b`),
-		regexp.MustCompile(`(?i)\bwhisper\b`),
-		regexp.MustCompile(`(?i)\bsub[\s_]?merge\b`),
-		regexp.MustCompile(`(?i)\b\d{3,4}p\b`),
-		regexp.MustCompile(`(?i)\b[248]k\b`),
-		regexp.MustCompile(`(?i)\b(fhd|uhd|hd)\b`),
-		regexp.MustCompile(`(?i)\bx26[45]\b`),
-		regexp.MustCompile(`(?i)\b[a-z0-9]+\.com@?`),
-	}
-	// Trailing 8-char opaque IDs, e.g. "-hwAFtAGB", "_hKlU6KJT".
-	randomIDRe = regexp.MustCompile(`[-_]([A-Za-z0-9]{8})$`)
-	// Percent-ish UTF-8 escapes some scrapers leave behind: _C3_A9 → é.
-	hexEscapeRe = regexp.MustCompile(`_([0-9A-Fa-f]{2})_([0-9A-Fa-f]{2})`)
-	// Studio/JAV code: 2-6 letters, optional separator, 2-5 digits.
-	codeRe = regexp.MustCompile(`(?i)\b([A-Za-z]{2,6})[-_ ]?(\d{2,5})\b`)
-	// Fallback for codes buried inside a run with no word boundary, as release
-	// sites produce: "a1080hd.com@13gvg00367hhb" hides GVG-367. Only used when
-	// the anchored pattern finds nothing, since it is far easier to fool.
-	embeddedCodeRe = regexp.MustCompile(`(?i)([A-Za-z]{2,6})(\d{2,5})`)
-	// A trailing language tag on the stem.
-	langTailRe = regexp.MustCompile(`(?i)[-_. ]+(en|es|jp|ja|zh|cn|ko|fr|de|it|pt|ru|eng|spa|jpn|chi)$`)
-	nonAlnumRe = regexp.MustCompile(`[^A-Za-z0-9]+`)
+	// What tools add to the end of a name, taken off until none is left.
+	transcribedRe = regexp.MustCompile(`(?i)\(\s*transcribed\b[^)]*\)?\s*$`)
+	copyRe        = regexp.MustCompile(`\s*\(\d{1,2}\)\s*$`)
+	langTailRe    = regexp.MustCompile(`(?i)([-_.]+(en|es|jp|ja|zh|cn|ko|fr|de|it|pt|ru|uk|nl|eng|jpn|chi)|\.spa)\s*$`)
+	groupRe       = regexp.MustCompile(`(?i)\b([xh][. ]?26[45]|hevc|avc|xvid|divx)-[a-z0-9]+$`)
+	// An opaque 8-character id, "-hwAFtAGB". Words have 8 letters too, so
+	// looksRandom decides.
+	idTailRe = regexp.MustCompile(`[-_]([A-Za-z0-9]{8})$`)
+
+	domainRe = regexp.MustCompile(`(?i)\b[a-z0-9]+\.com@?`)
+	// Release tags that span separators; single words are in noiseWords.
+	tagRe = regexp.MustCompile(`(?i)\b(web[-. ]?(dl|rip)|blu-ray|sub[\s-]?merge|[xh][. ]26[45]|(ddp?|aac|e?ac3|dts)[. ]?\d[. ]\d)\b`)
+	// Resolutions and sound formats with a number stuck to them.
+	noiseWordRe = regexp.MustCompile(`^(\d{3,4}[pi]\d*|[248]k|\d+bit|(ddp?|aac|e?ac3|dts)\d+)$`)
+
+	// Scrapers write é as _C3_A9.
+	hexRunRe = regexp.MustCompile(`(_[0-9A-Fa-f]{2}){2,}`)
 )
 
-// stopWords are too common to carry meaning in a title.
-var stopWords = map[string]bool{
-	"the": true, "a": true, "an": true, "and": true, "with": true, "your": true,
-	"you": true, "my": true, "me": true, "of": true, "to": true, "in": true,
-	"on": true, "for": true, "is": true, "it": true, "at": true, "by": true,
-	"from": true, "s": true, "t": true, "part": true, "pt": true, "vol": true,
-}
+var noiseWords = wordSet(`compressed whisper fhd uhd hd webdl webrip bluray brrip
+	bdrip dvdrip hdrip hdtv remux x264 x265 h264 h265 hevc avc xvid divx aac ac3
+	eac3 ddp dts`)
+
+// stopWords are too common to carry meaning in a title. Part, pt and vol are
+// here because nameNumbers compares them.
+var stopWords = wordSet(`the an and with your you my me of to in on for is it at
+	by from part pt vol`)
 
 // synonyms fold the vocabulary that differs between a subtitle's name and the
-// scene title for the same video. The "step" prefix is the important one:
-// "stepMommy" and "Mommy" are the same word for matching purposes, and missing
-// that caused real matches to be scored as unmatched.
+// scene title for the same video.
 var synonyms = map[string]string{
-	"mommy": "mom", "mother": "mom", "momma": "mom", "mum": "mom", "stepmom": "mom",
-	"sister": "sis", "sis": "sis",
-	"dog":  "pet", // "Dog Sitter" and "Pet Sitter" are the same series
-	"cant": "cant", "can": "cant",
+	"mommy": "mom", "mother": "mom", "momma": "mom", "mum": "mom",
+	"sister": "sis",
+	"dog":    "pet", // "Dog Sitter" and "Pet Sitter" are the same series
 }
 
-// unescapeHex turns _C3_A9 style escapes back into their UTF-8 character.
+// stepKin are the words "step" is taken off: "stepMommy" and "Mommy" are the
+// same for matching, "Stephanie" and "stepping" are not step-anything.
+var stepKin = wordSet(`mom mommy momma mother mum sis sister son brother bro dad
+	daddy father daughter family sibling siblings`)
+
+func wordSet(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range strings.Fields(s) {
+		out[w] = true
+	}
+	return out
+}
+
+// unescapeHex turns runs like _C3_A9 back into the characters they stand for.
+// Plain numbers such as _01_02 are left alone: they are never valid UTF-8 beyond
+// ASCII.
 func unescapeHex(s string) string {
-	return hexEscapeRe.ReplaceAllStringFunc(s, func(m string) string {
-		g := hexEscapeRe.FindStringSubmatch(m)
-		if len(g) != 3 {
-			return m
+	if !strings.Contains(s, "_") {
+		return s
+	}
+	return hexRunRe.ReplaceAllStringFunc(s, func(run string) string {
+		raw := make([]byte, 0, len(run)/3)
+		for i := 0; i < len(run); i += 3 {
+			raw = append(raw, hexDigit(run[i+1])<<4|hexDigit(run[i+2]))
 		}
-		b := []byte{hexByte(g[1]), hexByte(g[2])}
-		if r := string(b); isValidUTF8(r) {
-			return r
+		var b strings.Builder
+		for i := 0; i < len(raw); {
+			r, size := utf8.DecodeRune(raw[i:])
+			if r == utf8.RuneError || size < 2 {
+				b.WriteString(run[i*3 : i*3+3])
+				i++
+				continue
+			}
+			b.WriteRune(r)
+			i += size
 		}
-		return m
+		return b.String()
 	})
 }
 
-func hexByte(s string) byte {
-	var v byte
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		v <<= 4
-		switch {
-		case c >= '0' && c <= '9':
-			v |= c - '0'
-		case c >= 'a' && c <= 'f':
-			v |= c - 'a' + 10
-		case c >= 'A' && c <= 'F':
-			v |= c - 'A' + 10
-		}
+func hexDigit(c byte) byte {
+	switch {
+	case c >= 'a':
+		return c - 'a' + 10
+	case c >= 'A':
+		return c - 'A' + 10
 	}
-	return v
+	return c - '0'
 }
 
-func isValidUTF8(s string) bool {
-	for _, r := range s {
-		if r == '�' {
-			return false
+// stripTail undoes escapes and takes off what tools add to the end of a name.
+func stripTail(s string) string {
+	s = unescapeHex(s)
+	s = strings.ReplaceAll(s, "+", " ")
+	s = strings.TrimSpace(strings.ReplaceAll(s, "%20", " "))
+	// A real name carries a few of these. The limit keeps a hostile one cheap.
+	for range 8 {
+		before := s
+		if strings.Contains(s, "(") {
+			s = transcribedRe.ReplaceAllString(s, "")
+			s = copyRe.ReplaceAllString(s, "")
+		}
+		s = langTailRe.ReplaceAllString(s, "")
+		if strings.Contains(s, "-") {
+			s = groupRe.ReplaceAllString(s, "")
+		}
+		if m := idTailRe.FindStringSubmatch(s); m != nil && looksRandom(m[1]) {
+			s = s[:len(s)-len(m[0])]
+		}
+		if s = strings.TrimSpace(s); s == before {
+			break
 		}
 	}
-	return true
+	return s
 }
+
+// looksRandom tells "hwAFtAGB" and "hKlU6KJT" from "Surprise", "LookAtMe" and
+// "Season02": capitals run together inside a mixed-case word or follow a small
+// first letter, or digits and letters alternate more than once.
+func looksRandom(id string) bool {
+	var capitals, lower, changes int
+	run := 0
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if c >= 'A' && c <= 'Z' {
+			if run++; run == 2 && i > 1 || isLower(id[0]) {
+				capitals++
+			}
+		} else {
+			run = 0
+		}
+		if isLower(c) {
+			lower++
+		}
+		if i > 0 && isDigit(c) != isDigit(id[i-1]) {
+			changes++
+		}
+	}
+	return changes >= 2 || capitals > 0 && lower > 0
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+func isLower(c byte) bool { return c >= 'a' && c <= 'z' }
 
 // StripNoise removes scraper and transcoder junk from a filename stem.
 func StripNoise(stem string) string {
-	s := unescapeHex(stem)
-	s = strings.ReplaceAll(s, "+", " ")
-	s = strings.ReplaceAll(s, "%20", " ")
-	for _, re := range noisePatterns {
-		s = re.ReplaceAllString(s, " ")
-	}
-	s = randomIDRe.ReplaceAllString(s, "")
-	s = langTailRe.ReplaceAllString(s, "")
+	return stripTags(stripTail(stem))
+}
+
+func stripTags(s string) string {
+	s = strings.ReplaceAll(s, "_", " ")
+	s = stripDomain(s)
+	s = tagRe.ReplaceAllString(s, " ")
 	return strings.TrimSpace(s)
 }
 
-// Tokens reduces a name to its comparable words: noise stripped, punctuation
-// flattened, stop words and numbers dropped, synonyms folded. Creator handles
-// stay in; Vocab.Split takes them out.
-func Tokens(s string) map[string]bool {
-	s = StripNoise(s)
-	s = nonAlnumRe.ReplaceAllString(s, " ")
+func stripDomain(s string) string {
+	if strings.Contains(strings.ToLower(s), ".com") {
+		return domainRe.ReplaceAllString(s, " ")
+	}
+	return s
+}
+
+// Tokens reduces a name to its comparable words: noise stripped, case and
+// accents folded, stop words and numbers dropped, synonyms folded. Scripts
+// written without spaces give overlapping pairs of characters instead of words.
+// Creator handles stay in; Vocab.Split takes them out.
+func Tokens(s string) map[string]bool { return tokensOf(stripTail(s)) }
+
+func tokensOf(stripped string) map[string]bool {
 	out := map[string]bool{}
-	for _, w := range strings.Fields(strings.ToLower(s)) {
-		if len(w) < 2 || stopWords[w] {
+	for _, w := range words(stripTags(stripped)) {
+		if rest, ok := strings.CutPrefix(w, "step"); ok && (rest == "" || stepKin[rest]) {
+			w = rest
+		}
+		if stopWords[w] || noiseWords[w] || isAllDigits(w) || isDigitIn(w) && noiseWordRe.MatchString(w) {
 			continue
 		}
-		if isAllDigits(w) {
+		if utf8.RuneCountInString(w) < 2 && !isUnspaced(firstRune(w)) {
 			continue
 		}
-		w = strings.TrimPrefix(w, "step")
-		if w == "" || stopWords[w] {
-			continue
-		}
+		w = singular(w)
 		if syn, ok := synonyms[w]; ok {
 			w = syn
 		}
@@ -149,38 +216,88 @@ func Tokens(s string) map[string]bool {
 	return out
 }
 
-// nonCodePrefixes are letter runs that look like a studio code but aren't.
-var nonCodePrefixes = map[string]bool{
-	"mp": true, "av": true, "hd": true, "part": true, "pt": true,
-	"vol": true, "cd": true, "ep": true, "x": true, "s": true,
+// singular drops a closing s, so that "mommy's", "mommys" and "mommy-s" are one
+// word. It leaves endings where the s usually belongs to the word.
+func singular(w string) string {
+	n := len(w)
+	if n < 4 || w[n-1] != 's' || strings.IndexByte("aeious", w[n-2]) >= 0 {
+		return w
+	}
+	return w[:n-1]
 }
 
-// Codes extracts studio/JAV identifiers, normalised to ABC-123 with leading
-// zeros removed so "venu00765" and "VENU-765" compare equal. These are the
-// strongest single signal available when present.
-func Codes(s string) map[string]bool {
-	in := unescapeHex(s)
-	out := collectCodes(codeRe.FindAllStringSubmatch(in, -1))
-	if len(out) == 0 {
-		out = collectCodes(embeddedCodeRe.FindAllStringSubmatch(in, -1))
+// words splits a name at everything but letters, marks and digits.
+func words(s string) []string {
+	var out []string
+	var word, unspaced []rune
+	flush := func() {
+		if len(word) > 0 {
+			out = append(out, string(word))
+			word = word[:0]
+		}
+		if len(unspaced) == 1 {
+			out = append(out, string(unspaced))
+		}
+		for i := 0; i+1 < len(unspaced); i++ {
+			out = append(out, string(unspaced[i:i+2]))
+		}
+		unspaced = unspaced[:0]
 	}
+	for _, r := range fold(s) {
+		switch {
+		case isUnspaced(r):
+			if len(word) > 0 {
+				flush()
+			}
+			unspaced = append(unspaced, r)
+		case unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r):
+			if len(unspaced) > 0 {
+				flush()
+			}
+			word = append(word, r)
+		default:
+			flush()
+		}
+	}
+	flush()
 	return out
 }
 
-func collectCodes(matches [][]string) map[string]bool {
-	out := map[string]bool{}
-	for _, m := range matches {
-		letters := strings.ToUpper(m[1])
-		if nonCodePrefixes[strings.ToLower(letters)] || len(letters) < 2 {
-			continue
-		}
-		digits := strings.TrimLeft(m[2], "0")
-		if digits == "" {
-			digits = "0"
-		}
-		out[letters+"-"+digits] = true
+func firstRune(s string) rune { r, _ := utf8.DecodeRuneInString(s); return r }
+
+// isUnspaced reports letters of scripts that do not put spaces between words.
+func isUnspaced(r rune) bool {
+	return r > 0x0E00 && (r == 'ー' || unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana,
+		unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar))
+}
+
+var foldLetters = strings.NewReplacer("ß", "ss", "æ", "ae", "œ", "oe", "ø", "o", "ł", "l", "đ", "d", "ð", "d", "þ", "th", "ı", "i")
+
+// fold lowercases and takes accents off. Only the general accents go: the marks
+// of other scripts make different letters.
+func fold(s string) string {
+	s = strings.ToLower(s)
+	if isASCII(s) {
+		return s
 	}
-	return out
+	s = strings.Map(func(r rune) rune {
+		if r >= 0x0300 && r <= 0x036F {
+			return -1
+		}
+		return r
+	}, norm.NFKD.String(s))
+	return foldLetters.Replace(norm.NFC.String(s))
+}
+
+func isDigitIn(s string) bool { return strings.ContainsAny(s, "0123456789") }
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
 }
 
 // F1 is the harmonic mean of precision and recall between two token sets. It

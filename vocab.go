@@ -11,13 +11,14 @@ import "strings"
 // when measured; see docs/design.md.
 type Vocab struct {
 	squashed map[string]bool
+	longest  int // bytes in the longest handle
 }
 
 // NewVocab builds a vocabulary from performer and studio names (and aliases).
 func NewVocab(names []string) *Vocab {
 	v := &Vocab{squashed: map[string]bool{}}
 	for _, n := range names {
-		words := strings.Fields(nonAlnumRe.ReplaceAllString(strings.ToLower(n), " "))
+		words := strings.Fields(stemKey(fold(n)))
 		if len(words) == 0 {
 			continue
 		}
@@ -30,6 +31,8 @@ func NewVocab(names []string) *Vocab {
 		}
 		if len(s) >= minLen {
 			v.squashed[s] = true
+			v.squashed[singular(s)] = true // as Tokens gives it
+			v.longest = max(v.longest, len(s))
 		}
 	}
 	return v
@@ -57,7 +60,7 @@ func (v *Vocab) IsCreator(tok string) bool {
 		return true
 	}
 	// Prefixes only, so a handle cannot match mid-word.
-	for n := len(tok) - 1; n >= 6; n-- {
+	for n := min(len(tok)-1, v.longest); n >= 6; n-- {
 		if v.squashed[tok[:n]] {
 			return true
 		}

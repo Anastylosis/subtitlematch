@@ -158,3 +158,22 @@ func TestMatch_FolderMustNameTheCreator(t *testing.T) {
 		{"studio folder", scenes, sub("paper_boat", "English"), []Verdict{Confirmed}, "2"},
 	})
 }
+
+// Things two different videos can share without being the same.
+func TestMatch_SharedJunkIsNoEvidence(t *testing.T) {
+	one := func(stem string) []SceneRef { return []SceneRef{scene("1", stem, "", mins(10, 10))} }
+	sub := func(stem string) Subtitle { return Subtitle{Stem: stem, Runtime: mins(10, 5)} }
+	cautious := []Verdict{Likely, Ambiguous, Unmatched}
+	runVerdictCases(t, []verdictCase{
+		{"one word of two", one("Moms-Birthday"), sub("Moms-Surprise"), cautious, ""},
+		{"date with underscores", one("Studio_2023_06_11"), sub("Studio_2023_05_23"), cautious, ""},
+		{"non-latin titles", one("[Kumo] 別の物語 - 01 [1080p]"), sub("[Kumo] 進撃の空 - 01 [1080p]"), notActedOn, ""},
+		{"word and number", one("Quiet Garden Day 12"), sub("Harbor Lights Day 12"), notActedOn, ""},
+		{"word and year", one("Dark Night 2019"), sub("Silent Night 2019"), cautious, ""},
+		{"creator and year", one("thehousenextdoor2024 - Quiet Garden"), sub("thehousenextdoor2024 - Harbor Lights"), notActedOn, ""},
+		{"release tags", one("Broken.Lantern.2019.1080p.WEB-DL.DDP5.1.H264-GRP"), sub("Quiet.Harbor.2019.1080p.WEB-DL.DDP5.1.H264-GRP"), notActedOn, ""},
+		{"code across fields", []SceneRef{{ID: "1", Stem: "a1", Title: "Quiet Harbor", Studio: "21 Lanterns", Duration: mins(10, 10)}}, sub("Harbor 21 - Paper Boats"), notActedOn, ""},
+		{"other code", one("QZX-591 Quiet Harbor"), sub("QZX-590 Quiet Harbor"), notActedOn, ""},
+		{"two codes, one shared", one("QZX-590"), sub("QZX-590 and QZX-591 -en"), []Verdict{Confirmed, Likely}, "1"},
+	})
+}

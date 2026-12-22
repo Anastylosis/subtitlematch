@@ -1,6 +1,7 @@
 package subtitlematch
 
 import (
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -41,7 +42,7 @@ type SceneRef struct {
 	// It drives candidate lookup; creator holds the handles split out of it.
 	tokens  map[string]bool
 	creator map[string]bool
-	codes   map[string]bool
+	codes   map[string]strength
 
 	// Scored separately, never merged: a library carries its identifying
 	// information in the title or the filename, rarely both. See
@@ -141,16 +142,29 @@ func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
 	copy(idx.scenes, scenes)
 	for i := range idx.scenes {
 		s := &idx.scenes[i]
-		blob := strings.Join(append([]string{s.Stem, s.Title, s.Studio}, s.Performers...), " ")
-		s.tokens = Tokens(blob)
-		_, s.creator = vocab.Split(s.tokens)
-		// The names in words too, not only as squashed handles.
-		for t := range Tokens(strings.Join(append([]string{s.Studio}, s.Performers...), " ")) {
-			s.creator[t] = true
+		s.tokens, s.creator, s.codes = map[string]bool{}, map[string]bool{}, map[string]strength{}
+		// Field by field: a code or a name must not form across two of them.
+		field := func(text string, codes bool) (content map[string]bool) {
+			stripped := stripTail(text)
+			if codes {
+				for code, st := range codesOf(stripped) {
+					s.codes[code] = max(s.codes[code], st)
+				}
+			}
+			toks := tokensOf(stripped)
+			content, creator := vocab.Split(toks)
+			maps.Copy(s.tokens, toks)
+			maps.Copy(s.creator, creator)
+			return content
 		}
-		s.titleContent, _ = vocab.Split(Tokens(s.Title))
-		s.stemContent, _ = vocab.Split(Tokens(s.Stem))
-		s.date, s.dateOK = parseDate(s.Date)
+		s.titleContent, s.stemContent = field(s.Title, true), field(s.Stem, true)
+		for _, name := range append([]string{s.Studio}, s.Performers...) {
+			// The names in words too, not only as squashed handles.
+			maps.Copy(s.creator, field(name, false))
+		}
+		if s.date, s.dateOK = parseDate(s.Date); !s.dateOK {
+			s.date, s.dateOK = parseDate(subDate(s.Stem))
+		}
 		s.numbers = nameNumbers(s.Stem, s.Title)
 		s.folders = map[string]bool{}
 		for _, name := range append([]string{s.Studio}, s.Performers...) {
@@ -161,7 +175,6 @@ func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
 		if s.stemKey = stemKey(s.Stem); s.stemKey != "" {
 			idx.byStem[s.stemKey] = append(idx.byStem[s.stemKey], i)
 		}
-		s.codes = Codes(blob)
 		for c := range s.codes {
 			idx.byCode[c] = append(idx.byCode[c], i)
 		}
@@ -181,7 +194,8 @@ func (ix *Index) Len() int { return len(ix.scenes) }
 // Scoring is additive across independent signals, so agreement between two weak
 // signals can outweigh one strong-looking name match:
 //
-//	studio/JAV code    +60   (near-decisive when present)
+//	studio/JAV code    +60   (near-decisive when present; +20 when it may be a
+//	                         word and a number; two different codes subtract 40)
 //	exact stem match   +100  (the subtitle is already named after the video)
 //	title similarity   +0..70 (token F1)
 //	runtime agreement  +0..45, and a contradiction subtracts 30
@@ -200,7 +214,7 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	for _, d := range sub.Dirs {
 		subFolders[squash(d)] = true
 	}
-	subCodes := Codes(sub.Stem)
+	subCodes := findCodes(sub.Stem)
 	// Metadata wins over the filename guess: most libraries have no date in
 	// their filenames at all, so a caller-supplied date is the common case
 	// this exists for.
@@ -237,10 +251,16 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	for _, code := range sortedKeys(subCodes) {
 		for _, i := range ix.byCode[code] {
 			c := get(i)
-			if !hasReason(*c, "code") {
+			switch strong := max(subCodes[code], ix.scenes[i].codes[code]) == strongCode; {
+			case strong && !hasReason(*c, "code"):
 				c.Score += 60
+				c.Reasons = append(c.Reasons, "code "+code)
+			case strong:
+				c.Reasons = append(c.Reasons, "code "+code)
+			default:
+				c.Score += 20
+				c.Reasons = append(c.Reasons, "possible code "+code)
 			}
-			c.Reasons = append(c.Reasons, "code "+code)
 		}
 	}
 
@@ -293,6 +313,10 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	subNumbers := nameNumbers(sub.Stem)
 	for i, c := range scores {
 		sc := &ix.scenes[i]
+		if differentCodes(subCodes, sc.codes) {
+			c.Score -= 40
+			c.Reasons = append(c.Reasons, "different code")
+		}
 		if agree, conflict := subNumbers.compare(sc.numbers); conflict != "" {
 			c.Score -= 40
 			c.Reasons = append(c.Reasons, "different "+conflict)
@@ -331,7 +355,7 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 				// Enough to outrank a runtime coincidence (+45 max) but not
 				// a code or exact-filename hard ID (+60/+100).
 				c.Score -= 40
-				c.Reasons = append(c.Reasons, "date mismatch "+queryDate+" vs "+sc.Date)
+				c.Reasons = append(c.Reasons, "date mismatch "+queryDate+" vs "+sc.date.Format("2006-01-02"))
 			}
 		}
 	}
@@ -362,7 +386,22 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	return Match{Subtitle: sub, Verdict: verdict, Candidates: ranked}
 }
 
-func sortedKeys(m map[string]bool) []string {
+// differentCodes reports that both sides carry a real code and share none.
+func differentCodes(a, b map[string]strength) bool {
+	var inA, inB bool
+	for code, st := range a {
+		if b[code] != notACode {
+			return false
+		}
+		inA = inA || st == strongCode
+	}
+	for _, st := range b {
+		inB = inB || st == strongCode
+	}
+	return inA && inB
+}
+
+func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
@@ -395,15 +434,12 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	runtimeAgrees := runtimeKnown && top.fit >= fitAgrees
 	runtimeContradicts := runtimeKnown && top.fit == 0
 
-	// Runtime alone is not identification. In a library of 61k scenes, plenty
-	// of unrelated videos share any given length, so a weak name plus a lucky
-	// duration must not confirm: measured over 1,432 real subtitles this
-	// produced a tail of confident-looking nonsense, e.g. "Lacy stuffing"
-	// matched to "Rubbing and Stuffing my Pussy" at 29% name similarity.
+	// Runtime alone is not identification: in a big library plenty of
+	// unrelated videos share any given length. See docs/design.md.
 	// A code or an exact filename is identification on its own; otherwise the
 	// name has to genuinely agree.
 	hardID := hasReason(top, "code") || hasReason(top, "filename match")
-	identified := hardID || top.NameSim >= 0.5
+	identified := hardID || top.NameSim > 0.5
 
 	verdict := func() Verdict {
 		switch {
@@ -418,7 +454,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 			return Confirmed
 		case !identified || top.Score < 45:
 			return Ambiguous
-		case runtimeKnown && !runtimeAgrees:
+		case runtimeKnown && !runtimeAgrees, !hardID && top.NameSim < 0.6:
 			return Likely
 		case top.Score >= 90 && gap >= 20, runtimeAgrees && top.Score >= 60:
 			return Confirmed

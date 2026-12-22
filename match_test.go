@@ -11,9 +11,9 @@ import (
 // English word — the case that makes blanket-dropping creator words unsafe.
 func testVocab() *Vocab {
 	return NewVocab([]string{
-		"River Stone", "RiverStone", "Quinn Marsh", "Hana Kirsawa",
+		"River Stone", "RiverStone", "Quinn Marsh", "Hana Example",
 		"Wren Ashby", "Sable Vance", "thehousenextdoor",
-		"Molly", // a real alias that is also a common given name
+		"Molly", // an alias that is also a common given name
 	})
 }
 
@@ -29,11 +29,11 @@ func TestCodes(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"venu00765", "VENU-765"},
-		{"VENU-765 Chinese", "VENU-765"},
-		{"RCTD-590-en", "RCTD-590"},
-		{"jul-256 Toyosaki Misato saliva", "JUL-256"},
-		{"a1080hd.com@13gvg00367hhb", "GVG-367"},
+		{"qzxu00765", "QZXU-765"},
+		{"QZXU-765 Chinese", "QZXU-765"},
+		{"QZX-590-en", "QZX-590"},
+		{"jul-256 Hana Example", "JUL-256"},
+		{"example.com@13qzx00367hhb", "QZX-367"},
 	} {
 		got := Codes(tc.in)
 		if !got[tc.want] {
@@ -107,7 +107,7 @@ func TestMatch_RuntimeSeparatesIdenticalTitles(t *testing.T) {
 	}
 }
 
-// Dog -> Pet is a real rename in this library; runtime carries the match.
+// The series was renamed from Dog to Pet; runtime carries the match.
 func TestMatch_DogPetSitterRename(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		scene("76466", "The-Reluctant-Pet-Sitter-Part-1", "", mins(11, 40)),
@@ -125,11 +125,11 @@ func TestMatch_DogPetSitterRename(t *testing.T) {
 // A JAV code should dominate even when the titles share nothing.
 func TestMatch_JAVCode(t *testing.T) {
 	ix := NewIndex([]SceneRef{
-		scene("60771", "2024-06-20_Hana.Kirsawa_Yui.Tomita_Mei.Arano-RCTD-590_1080p",
-			"RCTD-590", mins(132, 1), "Hana Kirsawa"),
+		scene("60771", "2024-06-20_Hana.Example_Quinn.Marsh-QZX-590_1080p",
+			"QZX-590", mins(132, 1), "Hana Example"),
 		scene("99999", "some other clip", "Unrelated", mins(20, 0)),
 	}, testVocab())
-	m := ix.Match(Subtitle{Stem: "RCTD-590-en"}, 5)
+	m := ix.Match(Subtitle{Stem: "QZX-590-en"}, 5)
 	if b := m.Best(); b == nil || b.Scene.ID != "60771" {
 		t.Fatalf("best = %+v, want 60771", b)
 	}
@@ -214,8 +214,8 @@ func TestMatch_ExactFilename(t *testing.T) {
 // Convention A: Stash-Box tagged. Good title, meaningless filename.
 func TestMatch_TitleOnlyLibrary(t *testing.T) {
 	ix := NewIndex([]SceneRef{
-		{ID: "1", Stem: "13gvg00367hhb", Title: "The Reluctant Pet Sitter",
-			Path: "/data/x/13gvg00367hhb.mp4", Duration: mins(11, 40)},
+		{ID: "1", Stem: "13qzx00367hhb", Title: "The Reluctant Pet Sitter",
+			Path: "/data/x/13qzx00367hhb.mp4", Duration: mins(11, 40)},
 		{ID: "2", Stem: "1080p", Title: "Something Else Entirely",
 			Path: "/data/x/1080p.wmv", Duration: mins(11, 38)},
 	}, testVocab())

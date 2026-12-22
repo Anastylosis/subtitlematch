@@ -49,6 +49,9 @@ func (n numbers) add(kind, value string) {
 func nameNumbers(names ...string) numbers {
 	out := numbers{}
 	for _, name := range names {
+		if !isDigitIn(name) && !strings.ContainsAny(name, " _.-") {
+			continue
+		}
 		for _, m := range seasonEpisodeRe.FindAllStringSubmatch(name, -1) {
 			out.add("season", m[1])
 			out.add("episode", m[2])
@@ -71,11 +74,21 @@ func nameNumbers(names ...string) numbers {
 		s = anyDateRe.ReplaceAllString(s, "|")
 		s = resolutionRe.ReplaceAllString(s, "|")
 		s = strings.TrimRight(bracketsRe.ReplaceAllString(s, " "), " _.+-|")
-		if m := trailingRe.FindStringSubmatch(s); m != nil {
+		if m := trailingRe.FindStringSubmatch(s); m != nil && !endsCode(name, m[1]) {
 			out.add("", m[1])
 		}
 	}
 	return out
+}
+
+// endsCode reports that the number belongs to a code, which is compared as one.
+func endsCode(name, digits string) bool {
+	for code, st := range findCodes(name) {
+		if st == strongCode && strings.HasSuffix(code, "-"+strings.TrimLeft(digits, "0")) {
+			return true
+		}
+	}
+	return false
 }
 
 // compare looks at the kinds both sides number. conflict names the first kind
