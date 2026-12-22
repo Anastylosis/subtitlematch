@@ -196,10 +196,14 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		return c
 	}
 
-	for code := range subCodes {
+	// Sorted, so reasons read the same on every run. Several shared codes are
+	// still one identification and score once.
+	for _, code := range sortedKeys(subCodes) {
 		for _, i := range ix.byCode[code] {
 			c := get(i)
-			c.Score += 60
+			if !hasReason(*c, "code") {
+				c.Score += 60
+			}
 			c.Reasons = append(c.Reasons, "code "+code)
 		}
 	}
@@ -291,11 +295,18 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		}
 	}
 
-	ranked := make([]Candidate, 0, len(scores))
-	for _, c := range scores {
-		ranked = append(ranked, *c)
+	// Library order first and a stable sort, so equal scores and ids cannot
+	// swap places between runs.
+	order := make([]int, 0, len(scores))
+	for i := range scores {
+		order = append(order, i)
 	}
-	sort.Slice(ranked, func(a, b int) bool {
+	sort.Ints(order)
+	ranked := make([]Candidate, 0, len(scores))
+	for _, i := range order {
+		ranked = append(ranked, *scores[i])
+	}
+	sort.SliceStable(ranked, func(a, b int) bool {
 		if ranked[a].Score != ranked[b].Score {
 			return ranked[a].Score > ranked[b].Score
 		}
@@ -308,6 +319,15 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	}
 
 	return Match{Subtitle: sub, Verdict: verdict, Candidates: ranked}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func hasCandidate(m map[int]*Candidate, i int) bool { _, ok := m[i]; return ok }

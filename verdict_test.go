@@ -1,6 +1,9 @@
 package subtitlematch
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The number of candidates asked for must not change the verdict.
 func TestMatch_VerdictIgnoresMaxCandidates(t *testing.T) {
@@ -15,6 +18,23 @@ func TestMatch_VerdictIgnoresMaxCandidates(t *testing.T) {
 		}
 		if len(m.Candidates) > n {
 			t.Errorf("maxCandidates=%d: got %d candidates", n, len(m.Candidates))
+		}
+	}
+}
+
+func TestMatch_SameAnswerEveryRun(t *testing.T) {
+	noIDs := NewIndex([]SceneRef{
+		scene("", "Prom Night A", "", mins(10, 0)),
+		scene("", "Prom Night B", "", mins(10, 0)),
+	}, nil)
+	codes := NewIndex([]SceneRef{scene("1", "ABC-123 DEF-456", "", mins(10, 0))}, nil)
+	for i := 0; i < 100; i++ {
+		if got := noIDs.Match(Subtitle{Stem: "Prom Night"}, 5).Best().Scene.Stem; got != "Prom Night A" {
+			t.Fatalf("run %d: best = %q, want the first scene in the library", i, got)
+		}
+		best := codes.Match(Subtitle{Stem: "ABC-123 DEF-456 x"}, 5).Best()
+		if got := strings.Join(best.Reasons, "|"); !strings.HasPrefix(got, "code ABC-123|code DEF-456") {
+			t.Fatalf("run %d: reasons = %q", i, got)
 		}
 	}
 }
