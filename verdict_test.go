@@ -1,6 +1,7 @@
 package subtitlematch
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -36,5 +37,55 @@ func TestMatch_SameAnswerEveryRun(t *testing.T) {
 		if got := strings.Join(best.Reasons, "|"); !strings.HasPrefix(got, "code ABC-123|code DEF-456") {
 			t.Fatalf("run %d: reasons = %q", i, got)
 		}
+	}
+}
+
+type verdictCase struct {
+	name   string
+	scenes []SceneRef
+	sub    Subtitle
+	want   []Verdict
+	wantID string // checked when set
+}
+
+var notActedOn = []Verdict{Ambiguous, Unmatched}
+
+func runVerdictCases(t *testing.T, cases []verdictCase) {
+	t.Helper()
+	for _, tc := range cases {
+		m := NewIndex(tc.scenes, testVocab()).Match(tc.sub, 5)
+		if !slices.Contains(tc.want, m.Verdict) {
+			t.Errorf("%s: verdict = %s, want one of %v (candidates %+v)", tc.name, m.Verdict, tc.want, m.Candidates)
+		}
+		if tc.wantID != "" && (m.Best() == nil || m.Best().Scene.ID != tc.wantID) {
+			t.Errorf("%s: best = %+v, want scene %s", tc.name, m.Best(), tc.wantID)
+		}
+	}
+}
+
+// "filename match" means the same name, not two names that lose their
+// difference on the way.
+func TestMatch_FilenameMatchIsStrict(t *testing.T) {
+	one := func(stem string, m, s int) []SceneRef { return []SceneRef{scene("1", stem, "", mins(m, s))} }
+	runVerdictCases(t, []verdictCase{
+		{"eight-letter last word", one("Moms-Birthday", 10, 0), Subtitle{Stem: "Moms-Surprise"}, []Verdict{Likely, Ambiguous, Unmatched}, ""},
+		{"eight-letter last word, other runtime", one("Moms-Birthday", 10, 0), Subtitle{Stem: "Moms-Surprise", Runtime: mins(40, 0)}, notActedOn, ""},
+		{"same name, other cut", one("Quiet Harbor Lights", 33, 49), Subtitle{Stem: "Quiet Harbor Lights", Runtime: mins(10, 52)}, []Verdict{Likely}, "1"},
+		{"numbered copies", []SceneRef{scene("a", "Holiday Clip (1)", "", mins(10, 0)), scene("b", "Holiday Clip (2)", "", mins(10, 0))},
+			Subtitle{Stem: "Holiday Clip (2)", Runtime: mins(9, 58)}, []Verdict{Confirmed}, "b"},
+		{"two files with one name", []SceneRef{scene("a", "Holiday Clip", "", mins(10, 0)), scene("b", "holiday_clip", "", mins(10, 1))},
+			Subtitle{Stem: "Holiday Clip", Runtime: mins(9, 58)}, []Verdict{Ambiguous}, ""},
+		{"language part", one("Quiet Harbor Lights", 10, 0), Subtitle{Stem: "Quiet Harbor Lights.en"}, []Verdict{Confirmed}, "1"},
+		{"japanese", one("テスト動画", 23, 40), Subtitle{Stem: "テスト動画", Runtime: mins(23, 38)}, []Verdict{Confirmed}, "1"},
+		{"cyrillic", one("Тихая гавань", 23, 40), Subtitle{Stem: "Тихая гавань"}, []Verdict{Confirmed}, "1"},
+		{"digits only", one("2023-05-23 14-30-00", 23, 40), Subtitle{Stem: "2023-05-23 14-30-00"}, []Verdict{Confirmed}, "1"},
+	})
+}
+
+func TestMatch_UnreadableDateFallsBackToStem(t *testing.T) {
+	ix := NewIndex([]SceneRef{{ID: "1", Stem: "x", Title: "Quiet Harbor", Date: "2023-05-23"}}, nil)
+	m := ix.Match(Subtitle{Stem: "2023-05-23 Quiet Harbor", Date: "23/05/2023"}, 5)
+	if !hasReason(*m.Best(), "date 2023-05-23") {
+		t.Errorf("reasons = %v, want the date from the stem", m.Best().Reasons)
 	}
 }

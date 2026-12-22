@@ -27,7 +27,7 @@ strong-looking name match:
 | signal | contribution |
 |---|---|
 | studio / JAV code | +60 — near-decisive when present |
-| exact stem match | +100 — already named after the video |
+| exact stem match | +100 — already named after the video; only case, apostrophes, separators and a language part are ignored |
 | title similarity | +0…70 (token F1) |
 | runtime agreement | +0…45; a contradiction subtracts 30 |
 | matching date (±2 days) | +25; a wider disagreement subtracts 40 |

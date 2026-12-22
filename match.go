@@ -47,6 +47,10 @@ type SceneRef struct {
 	// docs/design.md.
 	titleContent map[string]bool
 	stemContent  map[string]bool
+
+	stemKey string
+	date    time.Time
+	dateOK  bool
 }
 
 // Subtitle is one loose subtitle file to place.
@@ -105,6 +109,7 @@ type Index struct {
 	scenes  []SceneRef
 	byCode  map[string][]int
 	byToken map[string][]int
+	byStem  map[string][]int
 	vocab   *Vocab
 }
 
@@ -122,6 +127,7 @@ func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
 		scenes:  make([]SceneRef, len(scenes)),
 		byCode:  map[string][]int{},
 		byToken: map[string][]int{},
+		byStem:  map[string][]int{},
 		vocab:   vocab,
 	}
 	copy(idx.scenes, scenes)
@@ -137,6 +143,10 @@ func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
 		}
 		s.titleContent, _ = vocab.Split(Tokens(s.Title))
 		s.stemContent, _ = vocab.Split(Tokens(s.Stem))
+		s.date, s.dateOK = parseDate(s.Date)
+		if s.stemKey = stemKey(s.Stem); s.stemKey != "" {
+			idx.byStem[s.stemKey] = append(idx.byStem[s.stemKey], i)
+		}
 		s.codes = Codes(blob)
 		for c := range s.codes {
 			idx.byCode[c] = append(idx.byCode[c], i)
@@ -176,15 +186,15 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		}
 	}
 	subCodes := Codes(sub.Stem)
-	subStemNorm := normKey(sub.Stem)
 	// Metadata wins over the filename guess: most libraries have no date in
 	// their filenames at all, so a caller-supplied date is the common case
 	// this exists for.
 	queryDate := sub.Date
-	if queryDate == "" {
-		queryDate = subDate(sub.Stem)
-	}
 	subDateT, subDateOK := parseDate(queryDate)
+	if !subDateOK {
+		queryDate = subDate(sub.Stem)
+		subDateT, subDateOK = parseDate(queryDate)
+	}
 
 	scores := map[int]*Candidate{}
 	get := func(i int) *Candidate {
@@ -194,6 +204,17 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 			scores[i] = c
 		}
 		return c
+	}
+
+	// Looked up directly, not among the candidates below: a name may hold
+	// nothing that counts as a token. <stem>.<lang> is the same name.
+	keys := map[string]bool{stemKey(sub.Stem): true, stemKey(langExtRe.ReplaceAllString(sub.Stem, "")): true}
+	for _, key := range sortedKeys(keys) {
+		for _, i := range ix.byStem[key] {
+			c := get(i)
+			c.Score += 100
+			c.Reasons = append(c.Reasons, "filename match")
+		}
 	}
 
 	// Sorted, so reasons read the same on every run. Several shared codes are
@@ -258,10 +279,6 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 
 	for i, c := range scores {
 		sc := &ix.scenes[i]
-		if normKey(sc.Stem) == subStemNorm && subStemNorm != "" {
-			c.Score += 100
-			c.Reasons = append(c.Reasons, "filename match")
-		}
 		if sub.Runtime > 0 && sc.Duration > 0 {
 			fit, delta := RuntimeFit(sub.Runtime, sc.Duration)
 			c.Delta = delta
@@ -275,8 +292,8 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		}
 		// An unparseable date on either side is treated as absent, never as a
 		// mismatch: garbage input must not penalise a candidate.
-		if sceneDateT, ok := parseDate(sc.Date); subDateOK && ok {
-			delta := sceneDateT.Sub(subDateT)
+		if subDateOK && sc.dateOK {
+			delta := sc.date.Sub(subDateT)
 			if delta < 0 {
 				delta = -delta
 			}
@@ -366,18 +383,19 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 
 	verdict := func() Verdict {
 		switch {
-		case runtimeContradicts && !hasReason(top, "filename match"):
+		case gap < 15:
 			return Ambiguous
-		case hasReason(top, "filename match") && !runtimeContradicts:
+		case runtimeContradicts && hasReason(top, "filename match"):
+			// Named after this video, yet not made for this cut of it.
+			return Likely
+		case runtimeContradicts:
+			return Ambiguous
+		case hasReason(top, "filename match"):
 			return Confirmed
 		case top.Score >= 90 && gap >= 20 && (hardID || nameAgrees):
 			return Confirmed
 		case runtimeAgrees && top.Score >= 60 && gap >= 15 && (hardID || nameAgrees):
 			return Confirmed
-		case top.Score >= 45 && gap >= 15:
-			return Likely
-		case gap < 15:
-			return Ambiguous
 		default:
 			return Likely
 		}

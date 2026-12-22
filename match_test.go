@@ -335,11 +335,9 @@ func dateReason(t *testing.T, c *Candidate) string {
 // candidate. See docs/design.md.
 func TestMatch_DateSignal(t *testing.T) {
 	newIndex := func(sceneDate string) *Index {
-		ix := NewIndex([]SceneRef{
-			scene("1", "some-stem", "Some Unique Title Words", mins(20, 0)),
-		}, testVocab())
-		ix.scenes[0].Date = sceneDate
-		return ix
+		s := scene("1", "some-stem", "Some Unique Title Words", mins(20, 0))
+		s.Date = sceneDate
+		return NewIndex([]SceneRef{s}, testVocab())
 	}
 
 	// Baseline: no date evidence on either side.

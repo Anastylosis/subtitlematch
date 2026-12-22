@@ -5,11 +5,13 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 var (
-	dateRe    = regexp.MustCompile(`(20\d{2})[-_.](\d{2})[-_.](\d{2})`)
-	normKeyRe = regexp.MustCompile(`[^a-z0-9]+`)
+	dateRe = regexp.MustCompile(`(20\d{2})[-_.](\d{2})[-_.](\d{2})`)
+	// langExtRe is the language part of <stem>.<lang>.srt.
+	langExtRe = regexp.MustCompile(`(?i)[._-](en|es|jp|ja|zh|cn|ko|fr|de|it|pt|ru|uk|nl|eng|spa|jpn|chi)$`)
 )
 
 // subDate pulls a YYYY-MM-DD date out of a filename stem, if present.
@@ -35,10 +37,28 @@ func parseDate(s string) (t time.Time, ok bool) {
 	return t, true
 }
 
-// normKey reduces a stem to letters and digits for equality comparison, so
-// "Mommy's Taboo Secret" and "Mommys Taboo Secret [1080p]" collapse together.
-func normKey(s string) string {
-	return normKeyRe.ReplaceAllString(strings.ToLower(StripNoise(s)), "")
+// stemKey reduces a stem to its words in any script, for deciding that two
+// files have the same name. Only case, apostrophes and separators are ignored:
+// equality is an identification, so nothing that could tell two names apart may
+// be dropped.
+func stemKey(s string) string {
+	var b strings.Builder
+	gap := false
+	for _, r := range strings.ToLower(s) {
+		switch {
+		case r == '\'' || r == '’':
+			continue
+		case unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r):
+			if gap && b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			gap = false
+			b.WriteRune(r)
+		default:
+			gap = true
+		}
+	}
+	return b.String()
 }
 
 func pct(f float64) string { return fmt.Sprintf("%d%%", int(f*100+0.5)) }
