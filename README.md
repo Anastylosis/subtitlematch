@@ -50,6 +50,8 @@ consumer share it unchanged.
 
 - [docs/usage.md](docs/usage.md) — the API, and which fields carry more weight
   than they look
+- [docs/testing.md](docs/testing.md) — the tests, and what a new rule needs
+- [docs/upgrading-to-v0.3.md](docs/upgrading-to-v0.3.md)
 - [docs/design.md](docs/design.md) — why it decides the way it does, and the
   measurements behind each rule
 

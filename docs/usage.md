@@ -107,7 +107,18 @@ a subtitle onto the wrong video is worse than leaving it alone. Treating it as
 | `F1(a, b)`, `Overlap(a, b)` | set similarity primitives |
 | `HMS(d)` | duration as `H:MM:SS`, for reports |
 
+## Storing tokens and codes
+
+The output of `Tokens` and `Codes` can be stored, for example to find candidates
+with a database index before matching. It changes when the rules for names do.
+`KeyVersion` changes with it: keep the value beside the stored keys, and compute
+them again when it differs.
+
+An `Index` may be used by several goroutines at once.
+
 ## Regression corpus
+
+The synthetic corpus runs with every `go test`; see [testing.md](testing.md).
 
 `corpus_test.go`'s `TestCorpusReplay` replays a match report generated
 against a real library and pins the verdicts to a golden file, so a scoring

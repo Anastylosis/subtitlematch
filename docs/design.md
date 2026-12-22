@@ -26,7 +26,7 @@ strong-looking name match:
 
 | signal | contribution |
 |---|---|
-| studio / JAV code | +60 — near-decisive when present |
+| studio / JAV code | +60 — near-decisive when present; +20 when it may be a word and a number; two different codes subtract 40 |
 | exact stem match | +100 — already named after the video; only case, apostrophes, separators and a language part are ignored |
 | title similarity | +0…70 (token F1); below 20% the scene is not considered |
 | runtime agreement | +0…45; a contradiction subtracts 30 |
@@ -98,6 +98,43 @@ one: `decide()` caps a candidate carrying a date mismatch at `Likely`, never
 otherwise confirm it outright. An unparseable or missing date on either side
 is treated as absent, never as a mismatch — garbage input must not penalise a
 candidate that simply lacks the evidence.
+
+## What counts as a code
+
+A shared code identifies a video without any agreement between the names, so a
+false one is costly: `Travel Season 02` and `Cooking Season 02` share nothing but
+`SEASON-2`. Letters and digits are judged by their shape:
+
+| shape | example | treated as |
+|---|---|---|
+| capitals and three or more digits | `QZX-123`, `QZX 123`, `QZX123C` | code |
+| small letters, hyphen, three or more digits, at the start | `qzx-123` | code |
+| zero-padded to five | `qzx00123` | code |
+| other letters with three or more digits, capitals with a year or two digits | `qzx123`, `Quiet-harbor-120`, `SUMMER-2024` | possible code |
+| a common word, a month, a year, two digits after a word | `Day 12`, `25-Jul-2024`, `Night 2019` | no code |
+
+A possible code is worth +20 and identifies nothing by itself. It becomes a code
+when the other side writes it in a sure shape. Codes are read from the title and
+the filename one at a time, never across the two.
+
+The list of common words (`notCodes`) is short on purpose: a studio whose prefix
+is on it loses its codes.
+
+## How names become words
+
+Case and accents are folded and separators dropped, so `Señora` and `senora` are
+one word. A closing `s` goes in most words, because `Mommy's`, `Mommys` and
+`Mommy-s` are all written for the same title. Release tags, resolutions and what
+download tools and transcribers add are not words of the title. Two different
+films from one release group share plenty of those.
+
+Japanese, Chinese and Thai put no spaces between words, so these scripts give
+overlapping pairs of characters: `夏の海` becomes `夏の` and `の海`. A creator name
+in such a script is not recognised as a handle.
+
+An 8-character ending such as `-hwAFtAGB` is an id some downloaders add. Ordinary
+words have 8 letters too, so it goes only when its capitals or digits are mixed
+the way no word has them.
 
 ## Title and filename are scored separately
 
@@ -200,8 +237,9 @@ candidates the caller asked for:
 3. runtime contradicts: `Likely` when the file has the video's exact name,
    otherwise `Ambiguous`
 4. the exact name: `Confirmed`
-5. no code and name similarity under 50%, or a score under 45: `Ambiguous`
-6. runtime known but neither agreeing nor contradicting: `Likely`
+5. no code and name similarity of 50% or less, or a score under 45: `Ambiguous`
+6. runtime known but neither agreeing nor contradicting, or no code and name
+   similarity under 60%: `Likely`
 7. score of 90 with a lead of 20, or 60 with an agreeing runtime: `Confirmed`
 8. anything else: `Likely`
 
