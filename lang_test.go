@@ -74,3 +74,26 @@ func TestDetectLanguage_Empty(t *testing.T) {
 		t.Error("expected ok=false for empty input")
 	}
 }
+
+func TestDetectLanguage_Doubtful(t *testing.T) {
+	english := strings.Repeat("I really think we should go home now because the weather is bad.\n", 12)
+	for _, tc := range []struct{ name, text, want string }{
+		{"short english", "Come here.\nCome on.\nOh my god.\nYes.\nCome closer.\nOh yes.\nSo good.\n", "en"},
+		{"one repeated word", "Oh god.\nMore.\nPlease.\nMmm.\nNo no no.\nOkay.\n", ""},
+		{"spanish or portuguese", "que de que de que de por que como", ""},
+		{"polish", "Nie wiem, co to jest. Ja tu mam to, co mi dasz. Ona ma te same buty. Tak, to jest na pewno jego dom. Co ty tu robisz? Nie ma go w domu, on jest na mieście. To nie ja, to on mi to dał.", ""},
+		{"indonesian", "Saya tidak tahu apa itu. Kamu di sini dengan saya dan itu bagus. Dia mau pergi ke rumah.", ""},
+		{"russian", "Привет, как дела? Мы не знаем, что это такое.", "ru"},
+		{"ukrainian", "Привіт, як справи? Я не знаю, що це таке. Він іде додому.", "uk"},
+		{"bulgarian", "Здравей, как си? Не знам какво е това.", ""},
+		{"english with a chinese credit", english + "字幕由某某字幕组提供翻译制作请勿转载谢谢\n", "en"},
+		{"ass and markup", "[Events]\nDialogue: 0,0:01:02.50,0:01:04.25,Default,,0,0,0,,{\\i1}You know <i>what</i> this is\\Nand I have it here\n", "en"},
+	} {
+		for i := 0; i < 20; i++ {
+			if got, _, ok := DetectLanguage(strings.NewReader(tc.text)); got != tc.want || ok != (tc.want != "") {
+				t.Errorf("%s: DetectLanguage = (%q, %v), want %q", tc.name, got, ok, tc.want)
+				break
+			}
+		}
+	}
+}

@@ -3,6 +3,7 @@ package subtitlematch
 import (
 	"bufio"
 	"io"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -22,7 +23,9 @@ import (
 var stopwordSets = map[string][]string{
 	"en": {"the", "and", "you", "that", "your", "have", "this", "with", "for", "not",
 		"are", "was", "what", "just", "like", "know", "don't", "i'm", "it's", "she",
-		"they", "but", "get", "him", "her", "how", "why", "can't"},
+		"they", "but", "get", "him", "her", "how", "why", "can't",
+		"is", "it", "to", "of", "my", "me", "we", "be", "so", "do", "here", "yes", "good",
+		"come"},
 	"es": {"que", "de", "la", "el", "los", "las", "un", "una", "por", "con", "para",
 		"no", "es", "en", "mi", "tu", "su", "te", "se", "lo", "como", "pero", "muy",
 		"está", "estoy", "eres", "quiero", "más", "bien", "sí"},
@@ -40,16 +43,20 @@ var stopwordSets = map[string][]string{
 
 // DetectLanguage returns an ISO-639-1 code for a subtitle's text, plus a
 // confidence margin over the runner-up. ok is false when no language could be
-// determined with any confidence.
+// determined with any confidence, a near-tie included: a missing tag is better
+// than a wrong one.
 //
-// Script is checked first: CJK, Hangul and Cyrillic are unambiguous and do not
-// need word statistics.
+// Script is checked first: CJK, Hangul and Cyrillic do not need word
+// statistics.
 func DetectLanguage(r io.Reader) (lang string, confidence float64, ok bool) {
 	text := readSample(r, 64*1024)
 	if strings.TrimSpace(text) == "" {
 		return "", 0, false
 	}
 	if l, found := detectScript(text); found {
+		if l == "" {
+			return "", 0, false
+		}
 		return l, 1, true
 	}
 
@@ -62,42 +69,53 @@ func DetectLanguage(r io.Reader) (lang string, confidence float64, ok bool) {
 		counts[w]++
 	}
 
-	scores := map[string]float64{}
-	for lang, set := range stopwordSets {
-		var hits int
-		for _, sw := range set {
-			hits += counts[sw]
-		}
-		scores[lang] = float64(hits) / float64(len(words))
-	}
-
 	var best string
 	var bestScore, second float64
-	for l, s := range scores {
-		if s > bestScore {
-			second, bestScore, best = bestScore, s, l
+	var bestDistinct int
+	for l, set := range stopwordSets {
+		var hits, distinct int
+		for _, sw := range set {
+			hits += counts[sw]
+			if counts[sw] > 0 {
+				distinct++
+			}
+		}
+		if s := float64(hits) / float64(len(words)); s > bestScore {
+			second, bestScore, best, bestDistinct = bestScore, s, l, distinct
 		} else if s > second {
 			second = s
 		}
 	}
 	// Below this the sample is too thin or the text is not one of the known
 	// languages; guessing would produce a wrong caption tag.
-	if bestScore < 0.03 {
+	if bestScore < 0.03 || bestDistinct < minDistinct || bestScore-second < minMargin*bestScore {
 		return "", 0, false
 	}
 	return best, bestScore - second, true
 }
 
-// detectScript identifies languages by writing system.
-func detectScript(text string) (string, bool) {
-	var han, kana, hangul, cyrillic, total int
-	for _, r := range text {
-		if unicode.IsSpace(r) || unicode.IsDigit(r) || unicode.IsPunct(r) {
+const (
+	// minDistinct is how many different function words a language needs. One
+	// repeated word ("come", "no") belongs to several languages.
+	minDistinct = 3
+	// minMargin is the lead over the runner-up, as a share of the best score.
+	minMargin = 0.1
+	// minScript is the share of letters a script needs, so that a translator's
+	// credit line does not relabel the file.
+	minScript = 0.2
+)
+
+// detectScript identifies languages by writing system. found with an empty
+// language means the script is known but the language is not.
+func detectScript(text string) (lang string, found bool) {
+	var han, kana, hangul, cyrillic, ukrainian, russian, total int
+	for _, r := range strings.ToLower(text) {
+		if !unicode.IsLetter(r) {
 			continue
 		}
 		total++
 		switch {
-		case unicode.Is(unicode.Hiragana, r), unicode.Is(unicode.Katakana, r):
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
 			kana++
 		case unicode.Is(unicode.Han, r):
 			han++
@@ -105,37 +123,61 @@ func detectScript(text string) (string, bool) {
 			hangul++
 		case unicode.Is(unicode.Cyrillic, r):
 			cyrillic++
+			switch r {
+			case 'і', 'ї', 'є', 'ґ':
+				ukrainian++
+			case 'ы', 'э', 'ё':
+				russian++
+			}
 		}
 	}
-	if total == 0 {
-		return "", false
-	}
-	frac := func(n int) float64 { return float64(n) / float64(total) }
+	enough := func(n int) bool { return total > 0 && float64(n) >= minScript*float64(total) }
 	switch {
-	case frac(hangul) > 0.02:
+	case enough(hangul):
 		return "ko", true
-	case frac(kana) > 0.02:
-		return "ja", true // kana proves Japanese even when Han dominates
-	case frac(han) > 0.02:
+	case enough(han + kana):
+		// Kana proves Japanese even when Han dominates, unless it is a stray
+		// line in a Chinese file. Japanese without any kana reads as Chinese.
+		if float64(kana) > 0.05*float64(han+kana) {
+			return "ja", true
+		}
 		return "zh", true
-	case frac(cyrillic) > 0.02:
-		return "ru", true
+	case enough(cyrillic):
+		switch {
+		case ukrainian > russian:
+			return "uk", true
+		case russian > 0:
+			return "ru", true
+		}
+		return "", true
 	}
 	return "", false
 }
+
+var (
+	markupRe = regexp.MustCompile(`<[^>]*>|\{[^}]*\}`)
+	// headerRe matches WebVTT and ASS lines that are not dialogue.
+	headerRe = regexp.MustCompile(`^(WEBVTT|NOTE\b|Kind:|Language:|Style:|Format:|\[[^\]]+\]$)`)
+)
 
 // readSample reads up to n bytes, skipping cue numbers and timestamps so the
 // statistics see dialogue rather than markup.
 func readSample(r io.Reader, n int) string {
 	var b strings.Builder
-	sc := bufio.NewScanner(io.LimitReader(r, int64(n)))
+	sc := bufio.NewScanner(io.LimitReader(decodeText(r), int64(n)))
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
-		if line == "" || isAllDigits(line) || strings.Contains(line, "-->") {
+		if line == "" || isAllDigits(line) || strings.Contains(line, "-->") || headerRe.MatchString(line) {
 			continue
 		}
-		b.WriteString(line)
+		// An ASS event keeps its text after nine comma-separated fields.
+		if rest, isEvent := strings.CutPrefix(line, "Dialogue:"); isEvent {
+			if f := strings.SplitN(rest, ",", 10); len(f) == 10 {
+				line = strings.ReplaceAll(f[9], `\N`, " ")
+			}
+		}
+		b.WriteString(markupRe.ReplaceAllString(line, " "))
 		b.WriteByte('\n')
 	}
 	return b.String()
