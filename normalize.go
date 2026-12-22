@@ -124,7 +124,8 @@ func StripNoise(stem string) string {
 }
 
 // Tokens reduces a name to its comparable words: noise stripped, punctuation
-// flattened, stop words and creator handles dropped, synonyms folded.
+// flattened, stop words and numbers dropped, synonyms folded. Creator handles
+// stay in; Vocab.Split takes them out.
 func Tokens(s string) map[string]bool {
 	s = StripNoise(s)
 	s = nonAlnumRe.ReplaceAllString(s, " ")

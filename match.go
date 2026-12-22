@@ -10,7 +10,8 @@ import (
 type Verdict string
 
 const (
-	// Confirmed means name and runtime agree, and no rival comes close.
+	// Confirmed means the evidence identifies one video, nothing contradicts
+	// it and no rival comes close.
 	Confirmed Verdict = "CONFIRMED"
 	// Likely means good evidence, but weaker on one axis.
 	Likely Verdict = "LIKELY"
@@ -33,7 +34,7 @@ type SceneRef struct {
 	Stem     string
 	Duration time.Duration
 	// HasCaption is true when the scene already carries a caption track in
-	// this subtitle's language; used to avoid proposing a duplicate.
+	// this subtitle's language. For the caller; the matcher ignores it.
 	HasCaption bool
 
 	// tokens is every meaningful word from filename, title, studio and cast.
@@ -52,6 +53,9 @@ type SceneRef struct {
 	date    time.Time
 	dateOK  bool
 	numbers numbers
+	// folders are the names a folder can have to point at this scene's
+	// creators: its studio and performers, squashed.
+	folders map[string]bool
 }
 
 // Subtitle is one loose subtitle file to place.
@@ -62,9 +66,10 @@ type Subtitle struct {
 	Stem string
 	// Runtime is the last cue time; zero when unknown.
 	Runtime time.Duration
-	// Lang is the ISO-639-1 code detected from the file's text.
+	// Lang is the ISO-639-1 code detected from the file's text. For the
+	// caller; the matcher ignores it, and Size too.
 	Lang string
-	// Size in bytes, used to break ties between duplicate transcripts.
+	// Size in bytes, for choosing between duplicate transcripts.
 	Size int64
 	// Dirs are the folder names between the scan root and the file. They name
 	// a creator when the filename does not, and count as creator evidence
@@ -139,8 +144,7 @@ func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
 		blob := strings.Join(append([]string{s.Stem, s.Title, s.Studio}, s.Performers...), " ")
 		s.tokens = Tokens(blob)
 		_, s.creator = vocab.Split(s.tokens)
-		// A folder hint names a performer or studio in words, so the scene's
-		// creator set needs those words too, not only squashed handles.
+		// The names in words too, not only as squashed handles.
 		for t := range Tokens(strings.Join(append([]string{s.Studio}, s.Performers...), " ")) {
 			s.creator[t] = true
 		}
@@ -148,6 +152,12 @@ func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
 		s.stemContent, _ = vocab.Split(Tokens(s.Stem))
 		s.date, s.dateOK = parseDate(s.Date)
 		s.numbers = nameNumbers(s.Stem, s.Title)
+		s.folders = map[string]bool{}
+		for _, name := range append([]string{s.Studio}, s.Performers...) {
+			if k := squash(name); k != "" {
+				s.folders[k] = true
+			}
+		}
 		if s.stemKey = stemKey(s.Stem); s.stemKey != "" {
 			idx.byStem[s.stemKey] = append(idx.byStem[s.stemKey], i)
 		}
@@ -184,11 +194,11 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	subTokens := Tokens(sub.Stem)
 	subContent, subCreator := ix.vocab.Split(subTokens)
 	// Folder names contribute creator evidence only, never title evidence:
-	// "Subs/Some Performer/Subs/clip.srt" says who, not what.
+	// "Subs/Some Performer/Subs/clip.srt" says who, not what. Whole names
+	// only: "English" is a language folder, not "English Garden Films".
+	subFolders := map[string]bool{}
 	for _, d := range sub.Dirs {
-		for t := range Tokens(d) {
-			subCreator[t] = true
-		}
+		subFolders[squash(d)] = true
 	}
 	subCodes := Codes(sub.Stem)
 	// Metadata wins over the filename guess: most libraries have no date in
@@ -274,11 +284,9 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		}
 		// Creator agreement is real but weak evidence: it narrows the field
 		// without ever deciding on its own.
-		if len(subCreator) > 0 && len(sc.creator) > 0 {
-			if Overlap(subCreator, sc.creator) > 0 {
-				c.Score += 20
-				c.Reasons = append(c.Reasons, "creator")
-			}
+		if Overlap(subCreator, sc.creator) > 0 || Overlap(subFolders, sc.folders) > 0 {
+			c.Score += 20
+			c.Reasons = append(c.Reasons, "creator")
 		}
 	}
 

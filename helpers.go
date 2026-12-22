@@ -61,6 +61,9 @@ func stemKey(s string) string {
 	return b.String()
 }
 
+// squash is stemKey without the spaces, as folders and handles write names.
+func squash(s string) string { return strings.ReplaceAll(stemKey(s), " ", "") }
+
 func pct(f float64) string { return fmt.Sprintf("%d%%", int(f*100+0.5)) }
 
 // signedSeconds renders a duration delta compactly: "+7s", "-14s", "+23m".

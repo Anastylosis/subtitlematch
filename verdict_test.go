@@ -144,3 +144,17 @@ func TestNameNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestMatch_FolderMustNameTheCreator(t *testing.T) {
+	scenes := []SceneRef{
+		{ID: "1", Stem: "a", Title: "Prom Night", Duration: mins(10, 0), Studio: "English Garden Films"},
+		{ID: "2", Stem: "b", Title: "Prom Night", Duration: mins(10, 0), Studio: "Paper Boat"},
+	}
+	sub := func(dirs ...string) Subtitle {
+		return Subtitle{Stem: "Prom Night", Runtime: mins(9, 58), Dirs: dirs}
+	}
+	runVerdictCases(t, []verdictCase{
+		{"language folder", scenes, sub("Subs", "English"), notActedOn, ""},
+		{"studio folder", scenes, sub("paper_boat", "English"), []Verdict{Confirmed}, "2"},
+	})
+}

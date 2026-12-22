@@ -28,8 +28,10 @@ strong-looking name match:
 |---|---|
 | studio / JAV code | +60 — near-decisive when present |
 | exact stem match | +100 — already named after the video; only case, apostrophes, separators and a language part are ignored |
-| title similarity | +0…70 (token F1) |
+| title similarity | +0…70 (token F1); below 20% the scene is not considered |
 | runtime agreement | +0…45; a contradiction subtracts 30 |
+| creator (handle in the name, or folder) | +20 |
+| part, episode or trailing number | +10 when the same; a different one subtracts 40 |
 | matching date (±2 days) | +25; a wider disagreement subtracts 40 |
 
 ## Runtime is the decisive signal
@@ -43,6 +45,33 @@ separates those; runtime does it immediately.
 The whole stream is scanned rather than just the tail, because cues are not
 always stored chronologically and a trailing credit line can carry a timestamp
 earlier than the true end.
+
+How close is close depends on the length of the video, since 55 seconds are
+nothing in a film and most of a short clip. `RuntimeFit` scores the time left
+after the last cue:
+
+| time left | score | read as |
+|---|---|---|
+| up to 20 s, or 5% of the video if shorter | 1 | agreement |
+| up to 60 s, or 10% | 0.6 | agreement |
+| up to 180 s, or 15% | 0.25 | neither; long credits look like this |
+| more | 0 | contradiction |
+
+No limit goes below 5 seconds. A subtitle may outlast the video by 20 seconds,
+or 5% of a shorter one.
+
+A runtime that cannot be read to the end of the file is unknown rather than
+short: a cut-off one could agree with the wrong, shorter video.
+
+## Numbers in a series
+
+"Quiet Harbor Part 1" and "Part 3" have the same words, often the same cast and
+much the same length. Numbers are kept out of title similarity, where they would
+be noise, and compared by kind instead: part, volume, chapter, season, episode,
+disc, or a bare number closing the name. A different number means another video
+of the series, so the verdict is never better than `Ambiguous`. A name without a
+number is not a contradiction, and `(1)` at the end is a browser's second
+download, not a number.
 
 ## Date is a discriminator, not just a bonus
 
@@ -138,7 +167,9 @@ with a known handle. Only prefixes match, so a handle cannot match mid-word.
 People file subtitles under a performer or studio folder, which names the
 creator even when the filename does not. Those folder names contribute
 **creator evidence only, never title evidence** — otherwise a directory name
-would inflate title similarity for everything inside it.
+would inflate title similarity for everything inside it. The folder must be the
+whole name of the scene's studio or a performer: by single words, a language
+folder called "English" would point at every studio with that word in its name.
 
 ## Cost control
 
@@ -151,7 +182,7 @@ cost.
 
 | verdict | meaning |
 |---|---|
-| `Confirmed` | name and runtime agree, no rival comes close |
+| `Confirmed` | the evidence identifies one video, nothing contradicts it, no rival comes close |
 | `Likely` | good evidence, weaker on one axis |
 | `Ambiguous` | several candidates too close to separate safely |
 | `Unmatched` | nothing credible in the library |
@@ -159,6 +190,22 @@ cost.
 `Ambiguous` is load-bearing. It exists so a caller can decline to act rather
 than guess — moving a subtitle onto the wrong video is worse than leaving it
 where it is. A boolean API would have forced a coin flip.
+
+They are decided in this order, on the full ranking whatever number of
+candidates the caller asked for:
+
+1. best score under 25: `Unmatched`
+2. a lead of less than 15 over the runner-up, or a different series number:
+   `Ambiguous`
+3. runtime contradicts: `Likely` when the file has the video's exact name,
+   otherwise `Ambiguous`
+4. the exact name: `Confirmed`
+5. no code and name similarity under 50%, or a score under 45: `Ambiguous`
+6. runtime known but neither agreeing nor contradicting: `Likely`
+7. score of 90 with a lead of 20, or 60 with an agreeing runtime: `Confirmed`
+8. anything else: `Likely`
+
+A date that disagrees turns `Confirmed` into `Likely`.
 
 The verdict also requires real name agreement rather than trusting a score that
 runtime alone could have inflated, which is why `Candidate.NameSim` is kept

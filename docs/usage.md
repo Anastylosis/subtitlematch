@@ -46,8 +46,8 @@ sub := subs.Subtitle{
     Path:    p,
     Stem:    stem,                  // basename without extension
     Runtime: runtime,               // zero when unknown
-    Lang:    lang,
-    Size:    size,                  // breaks ties between duplicate transcripts
+    Lang:    lang,                  // for the caller; the matcher ignores it
+    Size:    size,                  // for the caller; the matcher ignores it
     Dirs:    dirs,                  // folders between scan root and file
     Date:    date,                  // YYYY-MM-DD, optional
 }
@@ -56,10 +56,10 @@ sub := subs.Subtitle{
 Three fields carry more weight than they look:
 
 - **`Runtime`** is the decisive signal. Populate it via `subs.Runtime(r)`, which
-  reads the last cue time from an SRT/VTT stream.
+  reads the last cue time from an SRT, VTT or ASS stream.
 - **`Dirs`** contributes creator evidence only. People file subtitles under a
   performer or studio folder, which names the creator even when the filename
-  does not.
+  does not. A folder counts only when it is the whole name.
 - **`Date`** is a second discriminator alongside runtime: same title, same
   performers and a runtime within seconds recur across a studio's catalog, and
   the scene date is what tells those apart. Set it when you have one from
@@ -99,9 +99,9 @@ a subtitle onto the wrong video is worse than leaving it alone. Treating it as
 
 | function | purpose |
 |---|---|
-| `Runtime(r)` | last cue time from an SRT/VTT stream |
+| `Runtime(r)` | last cue time from an SRT, VTT or ASS stream; not ok when the stream cannot be read to its end |
 | `RuntimeFit(sub, scene)` | agreement score and delta for two durations |
-| `DetectLanguage(r)` | ISO-639-1 code from subtitle text |
+| `DetectLanguage(r)` | ISO-639-1 code from subtitle text; not ok when two languages fit about equally |
 | `Tokens(s)`, `Codes(s)` | normalised token and studio/JAV code sets |
 | `StripNoise(stem)` | drop release-tag noise from a filename stem |
 | `F1(a, b)`, `Overlap(a, b)` | set similarity primitives |

@@ -29,7 +29,7 @@ It answers with a `Verdict`, not a boolean:
 
 | verdict | meaning |
 |---|---|
-| `Confirmed` | name and runtime agree, no rival comes close |
+| `Confirmed` | the evidence identifies one video, nothing contradicts it, no rival comes close |
 | `Likely` | good evidence, weaker on one axis |
 | `Ambiguous` | too close to separate safely |
 | `Unmatched` | nothing credible in the library |
