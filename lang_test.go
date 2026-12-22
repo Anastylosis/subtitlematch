@@ -85,6 +85,8 @@ func TestDetectLanguage_Doubtful(t *testing.T) {
 		{"indonesian", "Saya tidak tahu apa itu. Kamu di sini dengan saya dan itu bagus. Dia mau pergi ke rumah.", ""},
 		{"russian", "Привет, как дела? Мы не знаем, что это такое.", "ru"},
 		{"ukrainian", "Привіт, як справи? Я не знаю, що це таке. Він іде додому.", "uk"},
+		{"czech", "Nevím, co to je. Jdeme do domu, my to víme. Co tu děláš? Pojď ke mně, to je dobré. Dej mi to, prosím. Jdu do práce, my se uvidíme.", ""},
+		{"norwegian", "Jeg vet ikke hva det er. Kom her, du er så fin. Vi går hjem nå, for det er sent. Her er det godt å være. To av dem er her.", ""},
 		{"bulgarian", "Здравей, как си? Не знам какво е това.", ""},
 		{"english with a chinese credit", english + "字幕由某某字幕组提供翻译制作请勿转载谢谢\n", "en"},
 		{"ass and markup", "[Events]\nDialogue: 0,0:01:02.50,0:01:04.25,Default,,0,0,0,,{\\i1}You know <i>what</i> this is\\Nand I have it here\n", "en"},

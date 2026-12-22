@@ -41,6 +41,10 @@ var stopwordSets = map[string][]string{
 		"heel", "wat", "hoe", "voor"},
 }
 
+// onlyEnglish are words of the English list no neighbour uses. Polish, Czech and
+// Norwegian are full of "to", "do", "my" and "for", and have no list here.
+var onlyEnglish = strings.Fields("the and you that your have this with what are they not don't i'm it's can't here yes good just know she him how because should think")
+
 // DetectLanguage returns an ISO-639-1 code for a subtitle's text, plus a
 // confidence margin over the runner-up. ok is false when no language could be
 // determined with any confidence, a near-tie included: a missing tag is better
@@ -90,6 +94,17 @@ func DetectLanguage(r io.Reader) (lang string, confidence float64, ok bool) {
 	// languages; guessing would produce a wrong caption tag.
 	if bestScore < 0.03 || bestDistinct < minDistinct || bestScore-second < minMargin*bestScore {
 		return "", 0, false
+	}
+	if best == "en" {
+		seen := 0
+		for _, w := range onlyEnglish {
+			if counts[w] > 0 {
+				seen++
+			}
+		}
+		if seen < 2 {
+			return "", 0, false
+		}
 	}
 	return best, bestScore - second, true
 }
@@ -166,6 +181,7 @@ func readSample(r io.Reader, n int) string {
 	var b strings.Builder
 	sc := bufio.NewScanner(io.LimitReader(decodeText(r), int64(n)))
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	sc.Split(scanLines)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || isAllDigits(line) || strings.Contains(line, "-->") || headerRe.MatchString(line) {

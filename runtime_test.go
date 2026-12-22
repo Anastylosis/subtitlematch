@@ -114,3 +114,16 @@ func encodeUTF16(order binary.AppendByteOrder, s string) string {
 	}
 	return string(b)
 }
+
+func TestRuntime_OldLineEndings(t *testing.T) {
+	in := "1\r00:00:01,000 --> 00:00:04,000\rHi\r\r2\r00:10:01,000 --> 00:10:04,000\rBye\r"
+	if d, ok := Runtime(strings.NewReader(in)); !ok || d != 604*time.Second {
+		t.Errorf("Runtime = %v, %v, want 10m4s", d, ok)
+	}
+}
+
+func TestRuntimeFit_SubtitleOutlivesShortClip(t *testing.T) {
+	if fit, _ := RuntimeFit(45*time.Second, 30*time.Second); fit != 0 {
+		t.Errorf("fit = %v, want 0", fit)
+	}
+}

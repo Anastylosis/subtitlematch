@@ -2,6 +2,7 @@ package subtitlematch
 
 import (
 	"bufio"
+	"bytes"
 	"io"
 	"regexp"
 	"strconv"
@@ -29,6 +30,7 @@ func Runtime(r io.Reader) (d time.Duration, ok bool) {
 	sc := bufio.NewScanner(decodeText(r))
 	// Subtitle lines are short, but a malformed file can hold a very long one.
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	sc.Split(scanLines)
 	var latest time.Duration
 	for sc.Scan() {
 		line := sc.Text()
@@ -46,6 +48,17 @@ func Runtime(r io.Reader) (d time.Duration, ok bool) {
 		return 0, false
 	}
 	return latest, true
+}
+
+// scanLines ends a line at \n or \r: some old files have only the latter.
+func scanLines(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	if i := bytes.IndexAny(data, "\r\n"); i >= 0 {
+		return i + 1, data[:i], nil
+	}
+	if atEOF && len(data) > 0 {
+		return len(data), data, nil
+	}
+	return 0, nil, nil
 }
 
 func parseCue(m []string) (time.Duration, bool) {
@@ -94,7 +107,7 @@ func RuntimeFit(subRuntime, sceneDur time.Duration) (score float64, delta time.D
 	}
 	delta = sceneDur - subRuntime
 	switch {
-	case delta < -20*time.Second:
+	case -delta > window(sceneDur, 20*time.Second, 0.05):
 		return 0, delta // subtitle runs well past the end of the video
 	case delta <= window(sceneDur, 20*time.Second, 0.05):
 		return 1, delta
