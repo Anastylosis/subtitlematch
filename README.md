@@ -14,7 +14,7 @@ StudioHandleXXX_Mommy-and-Son-Nesting-Season+(transcribed+on+25-Jul-2024).srt
 ```
 
 Names alone cannot resolve that. The matcher combines studio/JAV codes,
-normalised title tokens, and — decisively — the subtitle's own runtime against
+normalised title tokens, and the subtitle's own runtime against
 the scene duration.
 
 ```go

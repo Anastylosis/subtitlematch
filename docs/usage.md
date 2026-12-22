@@ -55,7 +55,7 @@ sub := subs.Subtitle{
 
 Three fields carry more weight than they look:
 
-- **`Runtime`** is the decisive signal. Populate it via `subs.Runtime(r)`, which
+- **`Runtime`** separates videos whose names cannot. Populate it via `subs.Runtime(r)`, which
   reads the last cue time from an SRT, VTT or ASS stream.
 - **`Dirs`** contributes creator evidence only. People file subtitles under a
   performer or studio folder, which names the creator even when the filename
@@ -102,7 +102,8 @@ a subtitle onto the wrong video is worse than leaving it alone. Treating it as
 | `Runtime(r)` | last cue time from an SRT, VTT or ASS stream; not ok when the stream cannot be read to its end |
 | `RuntimeFit(sub, scene)` | agreement score and delta for two durations |
 | `DetectLanguage(r)` | ISO-639-1 code from subtitle text; not ok when two languages fit about equally |
-| `Tokens(s)`, `Codes(s)` | normalised token and studio/JAV code sets |
+| `Tokens(s)`, `Codes(s)` | normalised token and studio/JAV code sets; only the first 4 KiB of `s` are read |
+| `SplitLang(stem)` | the stem without its language part, and the language: `clip.pt-BR.forced` gives `clip` and `pt` |
 | `StripNoise(stem)` | drop release-tag noise from a filename stem |
 | `F1(a, b)`, `Overlap(a, b)` | set similarity primitives |
 | `HMS(d)` | duration as `H:MM:SS`, for reports |

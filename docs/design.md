@@ -28,13 +28,14 @@ strong-looking name match:
 |---|---|
 | studio / JAV code | +60 — near-decisive when present; +20 when it may be a word and a number; two different codes subtract 40 |
 | exact stem match | +100 — already named after the video; only case, apostrophes, separators and a language part are ignored |
+| | a name such as `01` or `video` scores the same but identifies nothing: it needs two words, a code or 12 letters and digits |
 | title similarity | +0…70 (token F1); below 20% the scene is not considered |
-| runtime agreement | +0…45; a contradiction subtracts 30 |
+| runtime agreement | +0…45; a contradiction subtracts 30, or nothing when the subtitle covers half of the video and only ends early |
 | creator (handle in the name, or folder) | +20 |
 | part, episode or trailing number | +10 when the same; a different one subtracts 40 |
 | matching date (±2 days) | +25; a wider disagreement subtracts 40 |
 
-## Runtime is the decisive signal
+## Runtime separates what names cannot
 
 Two scenes can share a title, a performer and a studio. Their runtimes differ.
 
@@ -60,6 +61,11 @@ after the last cue:
 No limit goes below 5 seconds. A subtitle may outlast the video by 20 seconds,
 or 5% of a shorter one.
 
+Ending early and running over are not the same. Many transcripts stop long before
+the video does, so a subtitle that covers at least half of it can still be
+`Likely` when the code or more than 80% of the name agrees. One that runs past
+the end was made for something else.
+
 A runtime that cannot be read to the end of the file is unknown rather than
 short: a cut-off one could agree with the wrong, shorter video.
 
@@ -68,10 +74,18 @@ short: a cut-off one could agree with the wrong, shorter video.
 "Quiet Harbor Part 1" and "Part 3" have the same words, often the same cast and
 much the same length. Numbers are kept out of title similarity, where they would
 be noise, and compared by kind instead: part, volume, chapter, season, episode,
-disc, or a bare number closing the name. A different number means another video
-of the series, so the verdict is never better than `Ambiguous`. A name without a
-number is not a contradiction, and `(1)` at the end is a browser's second
-download, not a number.
+disc, half of a code (`QZX-123A`), or a bare number closing the name, opening it
+(`05 - Title`) or standing between dashes. A bare number is compared with an
+episode or part when the other name has only that. A different number means
+another video of the series, so the verdict is never better than `Ambiguous`.
+
+A number on one side only is no contradiction. But `Title 2` next to a lone
+`Title` is more often the missing sequel, so a subtitle numbered above one is
+`Likely` at best when the video has no number.
+
+A scene ruled out by its number or code still counts as a rival. When its name
+fits better than the winner's, the library has the subtitle's series and not its
+video, and the verdict is `Ambiguous`.
 
 ## Date is a discriminator, not just a bonus
 
@@ -108,13 +122,16 @@ false one is costly: `Travel Season 02` and `Cooking Season 02` share nothing bu
 | shape | example | treated as |
 |---|---|---|
 | capitals and three or more digits | `QZX-123`, `QZX 123`, `QZX123C` | code |
-| small letters, hyphen, three or more digits, at the start | `qzx-123` | code |
+| small letters, hyphen, three or more digits, at the start or after a space or bracket | `qzx-123` | code |
+| capitals in a name that is all capitals, unless a hyphen joins them | `PAPER_HARBOR_120` | possible code |
 | zero-padded to five | `qzx00123` | code |
 | other letters with three or more digits, capitals with a year or two digits | `qzx123`, `Quiet-harbor-120`, `SUMMER-2024` | possible code |
 | a common word, a month, a year, two digits after a word | `Day 12`, `25-Jul-2024`, `Night 2019` | no code |
 
 A possible code is worth +20 and identifies nothing by itself. It becomes a code
-when the other side writes it in a sure shape. Codes are read from the title and
+when the other side writes it in a sure shape. A shared code whose two names
+have next to no other word in common is `Likely` at best: two events can have one
+number. Codes are read from the title and
 the filename one at a time, never across the two.
 
 The list of common words (`notCodes`) is short on purpose: a studio whose prefix
@@ -131,6 +148,13 @@ films from one release group share plenty of those.
 Japanese, Chinese and Thai put no spaces between words, so these scripts give
 overlapping pairs of characters: `夏の海` becomes `夏の` and `の海`. A creator name
 in such a script is not recognised as a handle.
+
+Numbers that are compared as such leave the title together with their word, so
+`S02E05` and `Season 02 Episode 05` do not make one title look like two.
+
+A language part is one of a fixed list. Most of them are also words, so only the
+sure ones may follow a hyphen: `Tai-Chi` is not `Tai` in Chinese. `SplitLang` is
+the same code for callers.
 
 An 8-character ending such as `-hwAFtAGB` is an id some downloaders add. Ordinary
 words have 8 letters too, so it goes only when its capitals or digits are mixed
@@ -156,8 +180,8 @@ Names of performers and studios are built into a vocabulary from the library
 itself, replacing a hand-maintained handle list that could only grow. It also
 keeps personal names out of committed source.
 
-**Creator words are not discarded.** Some aliases are ordinary words — real
-examples include *Molly*, *Tamara*, *Vanity* — and dropping them would destroy
+**Creator words are not discarded.** Some aliases are ordinary words — for
+example *Molly* or *Vanity* — and dropping them would destroy
 genuine title words like "Molly Catches Her Step-Son". Instead every name splits
 into two token sets, applied identically to subtitles and scenes:
 
@@ -165,6 +189,9 @@ into two token sets, applied identically to subtitles and scenes:
 |---|---|---|
 | content | what the scene is called | title similarity |
 | creator | who made or appears in it | a separate, bounded signal |
+
+A name written out in words (`River Stone - Taxi Garden`) is taken out of the
+title for the scenes of that creator only, and only when all of it is there.
 
 That split stops a creator handle inflating similarity between two unrelated
 clips by the same creator, without throwing the information away.
@@ -232,18 +259,29 @@ They are decided in this order, on the full ranking whatever number of
 candidates the caller asked for:
 
 1. best score under 25: `Unmatched`
-2. a lead of less than 15 over the runner-up, or a different series number:
+2. a lead of less than 15 over the runner-up, a different series number, or a
+   rival whose name fits better (see above): `Ambiguous`
+3. runtime contradicts: `Likely` when the file has the video's exact name, or
+   when it only ends early and the code or 80% of the name agrees; otherwise
    `Ambiguous`
-3. runtime contradicts: `Likely` when the file has the video's exact name,
-   otherwise `Ambiguous`
 4. the exact name: `Confirmed`
 5. no code and name similarity of 50% or less, or a score under 45: `Ambiguous`
 6. runtime known but neither agreeing nor contradicting, or no code and name
    similarity under 60%: `Likely`
+   So is a short exact name such as `video` without a runtime that agrees
 7. score of 90 with a lead of 20, or 60 with an agreeing runtime: `Confirmed`
 8. anything else: `Likely`
 
-A date that disagrees turns `Confirmed` into `Likely`.
+A date that disagrees turns `Confirmed` into `Likely`. So do a number that only
+the subtitle has and a shared code between two unlike titles.
+
+### What this does not catch
+
+`Quiet Harbor Morning` against a lone `Quiet Harbor Evening` of the same length is
+`Confirmed`: two words of three and a runtime. Capping every pair where each side
+has a word the other lacks was tried and turned ten of 44 right matches of a real
+library into `Likely`, because real names differ on both sides too. Weighing words
+by how rare they are would do better, but needs counts over the whole library.
 
 The verdict also requires real name agreement rather than trusting a score that
 runtime alone could have inflated, which is why `Candidate.NameSim` is kept
