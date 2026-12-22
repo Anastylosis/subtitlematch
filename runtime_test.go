@@ -1,9 +1,14 @@
 package subtitlematch
 
 import (
+	"encoding/binary"
+	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
+	"unicode/utf16"
 )
 
 func mins(m, s int) time.Duration {
@@ -68,4 +73,44 @@ func TestRuntimeFit(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRuntime_Formats(t *testing.T) {
+	srt := "1\r\n00:00:01,000 --> 00:10:04,000\r\nHi 🎬\r\n"
+	for _, tc := range []struct {
+		name, text string
+		want       time.Duration
+	}{
+		{"vtt without hours", "WEBVTT\n\n00:01.000 --> 00:04.000\nHi\n\n41:58.000 --> 42:00.500 line:90%\nBye\n", mins(42, 0) + 500*time.Millisecond},
+		{"ass", "[Events]\nDialogue: 0,0:01:02.50,0:01:04.25,Default,,0,0,0,,at 09:10:11.00\n", mins(1, 4) + 250*time.Millisecond},
+		{"subviewer", "00:00:01.00,00:00:04.00\nHi\n", 4 * time.Second},
+		{"time in dialogue", "1\n00:00:01,000 --> 00:00:04,000\nMeet me at 12:30:45.5 sharp\n", 4 * time.Second},
+		{"utf-8 mark", "\ufeff" + srt, mins(10, 4)},
+		{"utf-16 le", encodeUTF16(binary.LittleEndian, srt), mins(10, 4)},
+		{"utf-16 be", encodeUTF16(binary.BigEndian, srt), mins(10, 4)},
+	} {
+		if got, ok := Runtime(strings.NewReader(tc.text)); !ok || got != tc.want {
+			t.Errorf("%s: Runtime = (%v, %v), want %v", tc.name, got, ok, tc.want)
+		}
+	}
+}
+
+func TestRuntime_UnreadableStreamIsUnknown(t *testing.T) {
+	head := "1\n00:00:01,000 --> 00:00:04,000\nHi\n"
+	broken := io.MultiReader(strings.NewReader(head), iotest.ErrReader(errors.New("gone")))
+	if d, ok := Runtime(broken); ok {
+		t.Errorf("read error: Runtime = %v, want ok=false", d)
+	}
+	long := head + strings.Repeat("y", 5<<20) + "\n01:30:00,000 --> 01:30:04,000\nBye\n"
+	if d, ok := Runtime(strings.NewReader(long)); ok {
+		t.Errorf("over-long line: Runtime = %v, want ok=false", d)
+	}
+}
+
+func encodeUTF16(order binary.AppendByteOrder, s string) string {
+	b := order.AppendUint16(nil, 0xFEFF)
+	for _, u := range utf16.Encode([]rune(s)) {
+		b = order.AppendUint16(b, u)
+	}
+	return string(b)
 }

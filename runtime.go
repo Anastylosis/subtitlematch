@@ -8,8 +8,14 @@ import (
 	"time"
 )
 
-// cueTimeRe matches an SRT/VTT timestamp: 01:41:48,980 or 01:41:48.980.
-var cueTimeRe = regexp.MustCompile(`(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})`)
+var (
+	// cueTimeRe matches a timestamp: 01:41:48,980 or 01:41:48.980. WebVTT may
+	// leave the hours out.
+	cueTimeRe = regexp.MustCompile(`(?:(\d{1,3}):)?(\d{2}):(\d{2})[,.](\d{1,3})`)
+	// timingLineRe matches the lines that carry cue times: SRT and VTT arrows,
+	// ASS events, SubViewer pairs. A time spoken in dialogue is not one.
+	timingLineRe = regexp.MustCompile(`-->|^\s*Dialogue:|^\s*\d{1,3}:\d{2}:\d{2}[,.]\d{1,3},\d{1,3}:\d{2}:`)
+)
 
 // Runtime returns the timestamp of the last cue — an approximation of the
 // video's length, and the signal that makes matching trustworthy (see
@@ -17,20 +23,26 @@ var cueTimeRe = regexp.MustCompile(`(\d{1,3}):(\d{2}):(\d{2})[,.](\d{1,3})`)
 //
 // The whole stream is scanned, not just the tail: cues are not always stored
 // chronologically and a trailing credit line can carry an earlier timestamp.
-// Returns ok=false when nothing parsable is found.
+// Returns ok=false when nothing parsable is found or the stream cannot be read
+// to its end: a cut-off runtime could agree with the wrong, shorter video.
 func Runtime(r io.Reader) (d time.Duration, ok bool) {
-	sc := bufio.NewScanner(r)
+	sc := bufio.NewScanner(decodeText(r))
 	// Subtitle lines are short, but a malformed file can hold a very long one.
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	var latest time.Duration
 	for sc.Scan() {
-		for _, m := range cueTimeRe.FindAllStringSubmatch(sc.Text(), -1) {
+		line := sc.Text()
+		if !timingLineRe.MatchString(line) {
+			continue
+		}
+		// Start and end only; what follows is text or settings.
+		for _, m := range cueTimeRe.FindAllStringSubmatch(line, 2) {
 			if t, good := parseCue(m); good && t > latest {
 				latest = t
 			}
 		}
 	}
-	if latest == 0 {
+	if sc.Err() != nil || latest == 0 {
 		return 0, false
 	}
 	return latest, true
@@ -40,7 +52,11 @@ func parseCue(m []string) (time.Duration, bool) {
 	if len(m) != 5 {
 		return 0, false
 	}
-	h, err1 := strconv.Atoi(m[1])
+	hours := m[1]
+	if hours == "" {
+		hours = "0"
+	}
+	h, err1 := strconv.Atoi(hours)
 	mi, err2 := strconv.Atoi(m[2])
 	s, err3 := strconv.Atoi(m[3])
 	ms, err4 := strconv.Atoi(m[4])
