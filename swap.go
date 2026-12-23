@@ -7,37 +7,39 @@ import (
 
 // fillers say something about the file, not which video it is.
 var fillers = wordSet(`full video movie film clip scene official original uncut
-	uncensored extended edit version sub subs subbed subtitled`)
+	uncensored extended edit version sub subs subbed subtitled web`)
 
 // swappedWord reports that one name has a word in the place where the other has
 // a different one: "Quiet Harbor Morning" and "Quiet Harbor Evening". Words that
 // are only added or left out are fine, and so are two spellings of one name.
 func swappedWord(a, b []string) bool {
 	inA, inB := listSet(a), listSet(b)
-	var onlyA, onlyB []string
-	check := func() bool {
-		x, y := strings.Join(onlyA, ""), strings.Join(onlyB, "")
-		onlyA, onlyB = nil, nil
-		return x != "" && y != "" && !alike(x, y)
-	}
-	extra := func(words []string, other map[string]bool) (out []string) {
+	extra := func(words []string, other map[string]bool) (word, number string) {
 		for _, w := range words {
-			if !other[w] && !fillers[w] {
-				out = append(out, w)
+			switch {
+			case other[w] || fillers[w] || isHandle(w):
+			case strings.HasSuffix(w, "#"):
+				number += w
+			default:
+				word += w
 			}
 		}
-		return out
+		return word, number
+	}
+	differ := func(a, b []string) bool {
+		wordA, numberA := extra(a, inB)
+		wordB, numberB := extra(b, inA)
+		return wordA != "" && wordB != "" && !alike(wordA, wordB) ||
+			numberA != "" && numberB != ""
 	}
 	i, j := 0, 0
 	for _, pair := range align(a, b) {
-		onlyA, onlyB = extra(a[i:pair[0]], inB), extra(b[j:pair[1]], inA)
-		if check() {
+		if differ(a[i:pair[0]], b[j:pair[1]]) {
 			return true
 		}
 		i, j = pair[0]+1, pair[1]+1
 	}
-	onlyA, onlyB = extra(a[i:], inB), extra(b[j:], inA)
-	return check()
+	return differ(a[i:], b[j:])
 }
 
 // align pairs up the longest run of words both lists have in the same order.
@@ -105,13 +107,27 @@ func listSet(words []string) map[string]bool {
 	return out
 }
 
-// inOrder keeps the words of a name that are in content, as they come.
-func inOrder(words []string, content map[string]bool) []string {
-	out := make([]string, 0, len(content))
-	for _, w := range words {
-		if content[w] {
+// wordsAndNumbers are the words of a name in order, and its short numbers, which
+// Tokens leaves out: "Quiet Harbor 5 Paper Boats" is not number 6.
+func wordsAndNumbers(name string) []string {
+	s := anyDateRe.ReplaceAllString(stripTail(name), " ")
+	var out []string
+	for _, w := range words(stripTags(cutNumbers(s))) {
+		if isAllDigits(w) {
+			if len(w) <= 3 && !lineCounts[w] {
+				out = append(out, strings.TrimLeft(w, "0")+"#")
+			}
+			continue
+		}
+		if w = titleWord(w); w != "" {
 			out = append(out, w)
 		}
 	}
 	return out
+}
+
+// isHandle reports what only an account name looks like. An unknown one in front
+// of a title takes no word's place.
+func isHandle(w string) bool {
+	return isASCII(w) && (len(w) >= 14 || isDigitIn(w) && !strings.HasSuffix(w, "#"))
 }

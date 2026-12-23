@@ -20,6 +20,8 @@ func TestSwappedWord(t *testing.T) {
 		{"quiet harbour lights", "quiet harbor lights", false},
 		{"quiet meadwo lights", "quiet meadow lights", false},
 		{"夏の の海 海辺", "夏の の海 海岸", true},
+		{"someoneunknown7 quiet harbor", "river stone quiet harbor", false},
+		{"quiet harbor 5# boats", "quiet harbor 6# boats", true},
 		{"", "quiet harbor", false},
 	} {
 		if got := swappedWord(strings.Fields(tc.a), strings.Fields(tc.b)); got != tc.want {
@@ -38,6 +40,29 @@ func TestMatch_SwappedWord(t *testing.T) {
 		{"last word", one("Quiet Harbor Evening"), sub("Quiet Harbor Morning"), []Verdict{Likely}, "1"},
 		{"creator left out", one("River Stone - Quiet Harbor Evening"), sub("Quiet Harbor Evening"), []Verdict{Confirmed}, "1"},
 		{"creator as a handle", one("River Stone - Quiet Harbor Evening"), sub("riverstonexxx Quiet Harbor Evening"), []Verdict{Confirmed}, "1"},
+	})
+}
+
+// A title built on a creator's name is another title with another name in it.
+func TestMatch_CreatorInTheTitle(t *testing.T) {
+	library := func(title, studio, who string) []SceneRef {
+		return []SceneRef{{ID: "1", Stem: "x", Title: title, Studio: studio, Performers: []string{who}, Duration: mins(20, 0)}}
+	}
+	sub := func(stem string) Subtitle { return Subtitle{Stem: stem, Runtime: mins(19, 55)} }
+	cautious := []Verdict{Likely, Ambiguous, Unmatched}
+	runVerdictCases(t, []verdictCase{
+		{"performer", library("Molly's First Lesson", "", "Molly"), sub("Emma's First Lesson"), cautious, ""},
+		{"long performer name", library("Stephanie's First Lesson", "", "Stephanie Example"), sub("Emma's First Lesson"), cautious, ""},
+		{"studio", library("Harbor Tales: Morning", "Harbor Tales", ""), sub("Good Morning"), cautious, ""},
+		{"right performer", library("Molly's First Lesson", "", "Molly"), sub("Molly's First Lesson"), []Verdict{Confirmed}, "1"},
+		{"studio handle", library("River Stone - Quiet Harbor", "Paper Boat", "River Stone"), sub("paperboat_Quiet-Harbor"), []Verdict{Confirmed}, "1"},
+	})
+}
+
+func TestMatch_VideoCalledLikeALanguage(t *testing.T) {
+	runVerdictCases(t, []verdictCase{
+		{"in a folder with a long name", []SceneRef{scene("1", "Brazil", "", mins(142, 0))},
+			Subtitle{Stem: "Brazil", Runtime: mins(141, 55), Dirs: []string{"Films 1985 Collection"}}, []Verdict{Confirmed}, "1"},
 	})
 }
 

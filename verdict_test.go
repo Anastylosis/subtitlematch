@@ -145,6 +145,12 @@ func TestMatch_OtherOfASeries(t *testing.T) {
 		{"number in the middle", one("[Kumo] Quiet Harbor - 06 - Paper Boats"), sub("[Kumo] Quiet Harbor - 05 - Paper Lantern"), notActedOn, ""},
 		{"number in front", one("06 - Quiet Harbor"), sub("05 - Quiet Harbor"), notActedOn, ""},
 		{"sequel, only the first is there", one("Quiet Harbor"), sub("Quiet Harbor 2"), cautious, ""},
+		{"number before the year", one("Quiet.Harbor.2.2017.1080p.BluRay.x264-GRP"), sub("Quiet.Harbor.3.2019.1080p.BluRay.x264-GRP"), notActedOn, ""},
+		{"number before a dash", one("Quiet Harbor 2 - River Stone"), sub("Quiet Harbor 3 - River Stone"), notActedOn, ""},
+		{"number before a tag", one("Quiet Harbor 2 HD"), sub("Quiet Harbor 3 HD"), notActedOn, ""},
+		{"sequel before the year", one("Quiet.Harbor.2017.1080p.WEB.x264-GRP"), sub("Quiet.Harbor.2.2019.1080p.WEB.x264-GRP"), cautious, ""},
+		{"number inside the title", one("Quiet Harbor 5 Paper Lantern"), sub("Quiet Harbor 6 Paper Lantern"), cautious, ""},
+		{"same number before the year", one("Apollo.Harbor.13.1995.1080p.BluRay"), sub("Apollo Harbor 13"), []Verdict{Confirmed}, "1"},
 		{"one episode, two spellings", one("Mountain Diary Season 02 Episode 05"), sub("Mountain.Diary.S02E05"), []Verdict{Confirmed}, "1"},
 		{"its part is missing, a shorter title is there", []SceneRef{scene("1", "Garden Velvet Secret Part 1", "", mins(20, 0)), scene("2", "Garden Velvet", "", mins(22, 10))},
 			sub("Garden Velvet Secret Part 3"), notActedOn, ""},
@@ -213,6 +219,8 @@ func TestNameNumbers(t *testing.T) {
 		"13qzx00367hhb2":                   {"code part": {2: true}},
 		"[Kumo] Quiet - 05 - Boats [720p]": {"": {5: true}},
 		"05 - Quiet Harbor":                {"": {5: true}},
+		"La Mejor Parte":                   {},
+		"Quiet.Harbor.2019.EPIX.WEB":       {},
 		"Quiet-Harbor---10-hwAFtAGB":       {"": {10: true}},
 	} {
 		if got := nameNumbers(name); !reflect.DeepEqual(got, want) {

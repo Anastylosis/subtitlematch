@@ -132,10 +132,12 @@ func TestSyntheticCorpus_MissingVideos(t *testing.T) {
 	}
 	ix := NewIndex(kept, synthVocab())
 	cases, wrong := synthCases(rng, missing), 0
-	for _, c := range cases {
+	var mu sync.Mutex
+	inParallel(len(cases), func(i int) {
+		c := cases[i]
 		m := ix.Match(c.sub, 5)
 		if m.Verdict != Confirmed {
-			continue
+			return
 		}
 		best := m.Best()
 		if _, conflict := nameNumbers(c.sub.Stem).compare(nameNumbers(best.Scene.Stem)); conflict != "" {
@@ -143,10 +145,12 @@ func TestSyntheticCorpus_MissingVideos(t *testing.T) {
 		}
 		// The generator can write one title twice; those are the same video here.
 		if best.NameSim < 1 {
+			mu.Lock()
 			wrong++
+			mu.Unlock()
 			t.Logf("%s: %q is not in the library, confirmed as %q %v", c.kind, c.sub.Stem, best.Scene.Stem, best.Reasons)
 		}
-	}
+	})
 	// Most words of a title and the same length by chance: see docs/design.md.
 	t.Logf("%d of %d confirmed onto another video", wrong, len(cases))
 	if wrong > len(cases)/100 {

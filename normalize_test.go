@@ -98,6 +98,7 @@ func TestSplitLang(t *testing.T) {
 		"clip.forced.en":    {"clip", "en"},
 		"clip.forced":       {"clip.forced", ""},
 		"clip.hi":           {"clip.hi", ""},
+		"Say.Hi.en":         {"Say.Hi", "en"},
 		"Tai-Chi":           {"Tai-Chi", ""},
 		"Love-It":           {"Love-It", ""},
 		"Made.in.UK":        {"Made.in.UK", ""},

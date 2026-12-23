@@ -286,7 +286,9 @@ the exact name or the date agrees. `Quiet Harbor Morning` shares two words of th
 with `Quiet Harbor Evening`, and episodes of a show often have one length. The names
 are laid side by side in order: words added or left out are fine, one in the place
 of another is not. Spelling variants, creator handles and words such as `full video`
-do not count. Looking only at which words each side lacks was tried first and
+do not count. Numbers inside a title are compared the same way, and a performer's name
+that is part of the title counts as a word: `Molly's First Lesson` is not
+`Emma's First Lesson`. Looking only at which words each side lacks was tried first and
 turned ten of 44 right matches of a real library into `Likely`, all of them over a
 handle in front of the title.
 

@@ -225,24 +225,29 @@ func tokensOf(stripped string) map[string]bool { return listSet(tokenList(stripp
 func tokenList(stripped string) []string {
 	var out []string
 	for _, w := range words(stripTags(cutNumbers(stripped))) {
-		if stopWords[w] || noiseWords[w] || isAllDigits(w) || isDigitIn(w) && noiseWordRe.MatchString(w) {
-			continue
+		if w = titleWord(w); w != "" {
+			out = append(out, w)
 		}
-		if utf8.RuneCountInString(w) < 2 && !isUnspaced(firstRune(w)) {
-			continue
-		}
-		w = singular(w)
-		if rest, ok := strings.CutPrefix(w, "step"); ok && (rest == "" || stepKin[rest]) {
-			if w = rest; w == "" {
-				continue
-			}
-		}
-		if syn, ok := synonyms[w]; ok {
-			w = syn
-		}
-		out = append(out, w)
 	}
 	return out
+}
+
+// titleWord is a word as names are compared by, or "" when it says nothing.
+func titleWord(w string) string {
+	if stopWords[w] || noiseWords[w] || isAllDigits(w) || isDigitIn(w) && noiseWordRe.MatchString(w) {
+		return ""
+	}
+	if utf8.RuneCountInString(w) < 2 && !isUnspaced(firstRune(w)) {
+		return ""
+	}
+	w = singular(w)
+	if rest, ok := strings.CutPrefix(w, "step"); ok && (rest == "" || stepKin[rest]) {
+		w = rest
+	}
+	if syn, ok := synonyms[w]; ok {
+		return syn
+	}
+	return w
 }
 
 // singular drops a closing s, so that "mommy's", "mommys" and "mommy-s" are one

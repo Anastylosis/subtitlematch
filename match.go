@@ -2,6 +2,7 @@ package subtitlematch
 
 import (
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -218,12 +219,11 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		maxCandidates = 5
 	}
 	given := sub
-	byFolder := folderName(sub)
+	byFolder := ix.folderName(sub)
 	if byFolder != "" {
 		sub.Stem = byFolder
 	}
-	subWords := tokenList(stripTail(sub.Stem))
-	subTokens := listSet(subWords)
+	subTokens := Tokens(sub.Stem)
 	specific := specificName(sub.Stem, subTokens)
 	subContent, subCreator := ix.vocab.Split(subTokens)
 	// Folder names contribute creator evidence only, never title evidence:
@@ -361,11 +361,9 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 
 	ranked := rank(scores)
 	if len(ranked) > 0 {
-		top := &ranked[0]
-		content, _ := withoutNames(subContent, top.Scene.names)
-		top.swapped = swappedWord(inOrder(subWords, content), top.Scene.bestWords(content))
+		ranked[0].compareWords(sub.Stem, subContent)
 		if byFolder != "" {
-			top.Reasons = append(top.Reasons, "named by its folder")
+			ranked[0].Reasons = append(ranked[0].Reasons, "named by its folder")
 		}
 	}
 	verdict := decide(sub, ranked)
@@ -399,14 +397,30 @@ func rank(scores map[int]*Candidate) []Candidate {
 	return ranked
 }
 
-// bestWords are the words, in order, of the title or the filename, whichever is
-// closer to content.
-func (s *SceneRef) bestWords(content map[string]bool) []string {
-	name, words := s.Title, s.titleContent
+// sideBySide gives the words and numbers of a subtitle's name and of the scene's
+// title or filename, whichever is closer, for swappedWord. A creator that both
+// name is left out; one that only the scene names stays, because "Molly's First
+// Lesson" is not "Emma's First Lesson".
+func sideBySide(stem string, content map[string]bool, s *SceneRef) (sub, scene []string) {
+	name := s.Title
 	if F1(content, s.stemContent) > F1(content, s.titleContent) {
-		name, words = s.Stem, s.stemContent
+		name = s.Stem
 	}
-	return inOrder(tokenList(stripTail(name)), words)
+	sub, scene = wordsAndNumbers(stem), wordsAndNumbers(name)
+	given := listSet(sub)
+	shared := map[string]bool{}
+	for _, who := range s.names {
+		if Overlap(who, given) == len(who) {
+			maps.Copy(shared, who)
+		}
+	}
+	known := func(w string) bool { return shared[w] || startsWithAny(map[string]bool{w: true}, s.folders) }
+	return slices.DeleteFunc(sub, known), slices.DeleteFunc(scene, known)
+}
+
+func (c *Candidate) compareWords(stem string, content map[string]bool) {
+	rest, _ := withoutNames(content, c.Scene.names)
+	c.swapped = swappedWord(sideBySide(stem, rest, &c.Scene))
 }
 
 func (c *Candidate) scoreRuntime(sub, scene time.Duration) {

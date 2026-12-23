@@ -7,7 +7,8 @@ Everything that compiled against v0.2 still compiles. Results change.
 - **Fewer matches are `Confirmed`.** Two files with the same name, another part or
   episode, a different code, and a runtime that disagrees with an exact filename
   no longer are. Neither are a sequel against a lone first part, and a name that
-  says little (`01`, `video`) without a runtime that agrees. `Likely` now needs a
+  says little (`01`, `video`) without a runtime that agrees. A number that only the
+  subtitle has, a playlist's `03 - Title` included, makes it `Likely` at best. `Likely` now needs a
   code or more than half the name.
 - **A subtitle named only after its language** (`Film/Subs/English.srt`) takes the
   name of its folder from `Subtitle.Dirs`.

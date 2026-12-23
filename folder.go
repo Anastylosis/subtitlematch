@@ -33,8 +33,9 @@ func onlyLanguage(stem string) bool {
 // folderName is the folder that names the video of a subtitle called only
 // after its language, or "". A folder that says little ("Season 1") ends the
 // search: the one above it names many videos.
-func folderName(sub Subtitle) string {
-	if !onlyLanguage(sub.Stem) {
+func (ix *Index) folderName(sub Subtitle) string {
+	// A video can be called "Brazil".
+	if !onlyLanguage(sub.Stem) || len(ix.byStem[stemKey(sub.Stem)]) > 0 {
 		return ""
 	}
 	for i := len(sub.Dirs) - 1; i >= 0; i-- {

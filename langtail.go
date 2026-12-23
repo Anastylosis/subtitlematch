@@ -26,7 +26,7 @@ var (
 // SplitLang takes the language part off a subtitle's stem, with a region and
 // the flags forced, sdh, cc and hi: "clip.pt-BR.forced" gives "clip" and "pt".
 // base is always the start of stem. Without a language part it is the whole
-// stem and lang is empty.
+// stem and lang is empty, also when there is a flag.
 func SplitLang(stem string) (base, lang string) {
 	end := len(stem)
 	for range 4 {
@@ -35,7 +35,8 @@ func SplitLang(stem string) (base, lang string) {
 			break
 		}
 		part := stem[i+1 : end]
-		if langFlags[strings.ToLower(part)] {
+		// "clip.forced.en" has its flag in front; "say.hi.en" has none.
+		if f := strings.ToLower(part); langFlags[f] && (lang == "" || len(f) > 2) {
 			end = i
 			continue
 		}

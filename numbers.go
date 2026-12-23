@@ -11,14 +11,18 @@ import (
 // say nothing about what a video is called, only which one of a series it is.
 var (
 	seasonEpisodeRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])s(\d{1,2})[\s._-]*e(\d{1,3})(?:[^0-9]|$)`)
-	numberedRe      = regexp.MustCompile(`(?i)(?:^|[^a-z])(part|pt|vol|volume|chapter|season|episode|ep|disc|cd)[\s._+-]*(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|viii|vii|vi|iv|v|ix|x|iii|ii|i)(?:[^a-z0-9]|$)`)
+	numberedRe      = regexp.MustCompile(`(?i)(?:^|[^a-z])(part|pt|vol|volume|chapter|season|episode|ep|disc|cd)(?:[\s._+-]*(\d{1,3})|[\s._+-]+(one|two|three|four|five|six|seven|eight|nine|ten|viii|vii|vi|iv|v|ix|x|iii|ii|i))(?:[^a-z0-9]|$)`)
 	// "E05" and "1x05" on their own.
 	episodeRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:e|(\d{1,2})x)(\d{2,3})(?:[^a-z0-9]|$)`)
 	// "Part A" closing a name, and the halves of a code: QZX-123A, qzx00123hhb1.
-	letterPartRe = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:part|pt|cd|disc)[\s._+-]*([a-f])$`)
+	letterPartRe = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:part|pt|cd|disc)[\s._+-]+([a-f])$`)
 	codeHalfRe   = regexp.MustCompile(`(?i)(?:^|[^a-z])[a-z]{2,6}(?:[-_ ]?\d{3,5}([a-f])|0\d{4}[a-z]{1,4}(\d))(?:[^a-z0-9]|$)`)
 	// "05 - Quiet Harbor" and "Quiet Harbor - 05 - Paper Lantern".
 	betweenRe = regexp.MustCompile(`(?:^\s*|\s-\s)(\d{1,3})\s-\s`)
+	// "Quiet Harbor 3 - River Stone".
+	beforeDashRe = regexp.MustCompile(`[^\s_.+#-][\s_.]+(\d{1,3})\s-\s`)
+	// releaseRe is where a title ends and what the file is begins.
+	releaseRe = regexp.MustCompile(`(?i)[\s_.+-]+(?:(?:19|20)\d{2}|[48]k|[uf]?hd|blu-?ray|web(?:[-. ]?dl|rip)?|(?:br|bd|dvd|hd)rip|hdtv|remux|repack|[xh][. ]?26[45]|hevc|compressed)(?:[^a-z0-9].*)?$`)
 	// trailingRe is a bare number closing a name: "Quiet Harbor 3".
 	trailingRe = regexp.MustCompile(`[^\s_.+#-][\s_.+#-]+(\d{1,3}|I{2,3}|I[VX]|VI{1,3})$`)
 
@@ -91,8 +95,14 @@ func nameNumbers(names ...string) numbers {
 		if m := betweenRe.FindStringSubmatch(s); m != nil {
 			out.add("", m[1])
 		}
-		if m := trailingRe.FindStringSubmatch(s); m != nil && !lineCounts[m[1]] && !endsCode(name, m[1]) {
+		if m := beforeDashRe.FindStringSubmatch(s); m != nil && !endsCode(name, m[1]) {
 			out.add("", m[1])
+		}
+		title := strings.TrimRight(releaseRe.ReplaceAllString(s, ""), " _.+-|")
+		for _, end := range []string{s, title} {
+			if m := trailingRe.FindStringSubmatch(end); m != nil && !lineCounts[m[1]] && !endsCode(name, m[1]) {
+				out.add("", m[1])
+			}
 		}
 	}
 	return out
@@ -117,8 +127,12 @@ func eachNumbered(s string, found func(kindAt, valueAt, end int)) {
 		if m == nil {
 			return
 		}
-		found(from+m[2], from+m[4], from+m[5])
-		from += m[5]
+		value := m[4:6]
+		if value[0] < 0 {
+			value = m[6:8]
+		}
+		found(from+m[2], from+value[0], from+value[1])
+		from += value[1]
 	}
 }
 
