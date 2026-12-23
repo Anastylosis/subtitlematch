@@ -24,12 +24,12 @@ const (
 	ReasonDifferentNumber ReasonKind = "different-number"
 	ReasonRuntimeMismatch ReasonKind = "runtime-mismatch"
 	ReasonDateMismatch    ReasonKind = "date-mismatch"
-	ReasonExtraNumber     ReasonKind = "extra-number" // only the subtitle has a number above one
-	ReasonExtraCode       ReasonKind = "extra-code"   // only the subtitle has a code
-	ReasonOtherWords      ReasonKind = "other-words"  // the code agrees, the titles do not
-	ReasonOtherWord       ReasonKind = "other-word"   // one word stands where the video has another
-	ReasonCommonWords     ReasonKind = "common-words" // many videos share these words
-	ReasonFolderName      ReasonKind = "folder-name"  // the name is the folder's, not the file's
+	ReasonExtraNumber     ReasonKind = "extra-number"   // only the subtitle has a number above one
+	ReasonExtraCode       ReasonKind = "extra-code"     // only the subtitle has a code
+	ReasonTitleMismatch   ReasonKind = "title-mismatch" // the code agrees, the titles do not
+	ReasonWordDiffers     ReasonKind = "word-differs"   // one word stands where the video has another
+	ReasonCommonWords     ReasonKind = "common-words"   // many videos share these words
+	ReasonFolderName      ReasonKind = "folder-name"    // the name is the folder's, not the file's
 )
 
 // Reason is one piece of evidence. Text is for people and may change between

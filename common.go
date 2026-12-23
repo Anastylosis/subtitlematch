@@ -27,9 +27,14 @@ func (ix *Index) commonWords(c *Candidate, content map[string]bool) bool {
 			expected *= float64(len(ix.byToken[w])) / n
 		}
 	}
-	// The same creator or episode by accident as well is rarer still.
+	// The same creator or episode by accident as well is rarer still, but not in
+	// a library with one creator.
 	if c.Has(ReasonCreator) {
-		expected /= 10
+		share := 0.1
+		for name := range c.Scene.folders {
+			share = max(share, float64(ix.byCreator[name])/n)
+		}
+		expected *= share
 	}
 	if c.Has(ReasonNumber) {
 		expected /= 10
@@ -38,42 +43,56 @@ func (ix *Index) commonWords(c *Candidate, content map[string]bool) bool {
 }
 
 // findOrdinary finds the handles that are used as plain words here: a performer
-// called Sun Shine does not take "sunshine" out of everybody's titles. A scene
-// without any creator says nothing, the handle may be right and the tag missing.
+// called Sun Shine does not take "sunshine" out of everybody's titles. It is one
+// when scenes of several other creators have it. Scenes of a single one say that
+// the handle is an alias, or that a tag is missing.
 func (ix *Index) findOrdinary(tokens func(scene int) []map[string]bool) {
-	type use struct{ own, others int }
+	type use struct {
+		own, others int
+		creators    map[string]int // of the others
+	}
 	uses := map[string]*use{}
 	for i := range ix.scenes {
 		s := &ix.scenes[i]
-		if len(s.folders) == 0 {
-			continue
-		}
 		words := map[string]bool{}
 		for _, set := range tokens(i) {
 			maps.Copy(words, set)
 		}
 		for w := range words {
-			if !ix.vocab.isCreator(w) {
+			if len(s.folders) == 0 || !ix.vocab.isCreator(w) {
 				continue
 			}
 			u := uses[w]
 			if u == nil {
-				u = &use{}
+				u = &use{creators: map[string]int{}}
 				uses[w] = u
 			}
-			if startsWithAny(map[string]bool{w: true}, s.folders) {
+			if s.hasHandle(w) {
 				u.own++
-			} else {
-				u.others++
+				continue
+			}
+			u.others++
+			for name := range s.folders {
+				u.creators[name]++
 			}
 		}
 	}
 	ix.ordinary = map[string]bool{}
 	for w, u := range uses {
-		if u.others >= 2 && u.others > u.own {
+		most := 0
+		for _, n := range u.creators {
+			most = max(most, n)
+		}
+		if u.others >= 3 && u.others > u.own && most*2 <= u.others {
 			ix.ordinary[w] = true
 		}
 	}
+}
+
+// hasHandle reports that a word of a name, as Tokens gives it, is the handle of
+// one of the scene's creators.
+func (s *SceneRef) hasHandle(w string) bool {
+	return startsWithAny(map[string]bool{w: true}, s.folders) || s.folders[w] || s.folders[w+"s"]
 }
 
 // split is Vocab.split with the ordinary words left in the title.
@@ -89,7 +108,8 @@ func (ix *Index) split(tokens map[string]bool) (content, creator map[string]bool
 }
 
 // countNames finds the names of one word that are rarely anything else, so that
-// "Molly" in a subtitle's name can speak for a scene with Molly in it.
+// "Molly" in a subtitle's name can speak for a scene with Molly in it. A name
+// seen once or twice may be a word that nobody has used yet.
 func (ix *Index) countNames() {
 	named := map[string]int{}
 	for i := range ix.scenes {
@@ -112,7 +132,7 @@ func (ix *Index) countNames() {
 	}
 	ix.oneName = map[string]bool{}
 	for w, n := range named {
-		if other[w]*4 <= n {
+		if n >= 3 && other[w]*4 <= n {
 			ix.oneName[w] = true
 		}
 	}

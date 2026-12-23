@@ -81,7 +81,7 @@ func TestCodes_Shapes(t *testing.T) {
 		}
 	}
 	for in, want := range map[string]strength{
-		"QZX-123": strongCode, "010123-001": strongCode, "QZX 123": strongCode, "qzx-123": strongCode,
+		"QZX-123": strongCode, "010123-001": strongCode, "Clip 010123-001": weakCode, "QZX 123": strongCode, "qzx-123": strongCode,
 		"Quiet-harbor-120": weakCode, "PAPER_HARBOR_120": weakCode, "SUMMER-2024": weakCode, "qzx123": weakCode,
 	} {
 		for code, got := range findCodes(in) {

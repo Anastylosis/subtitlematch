@@ -50,7 +50,7 @@ sub := subs.Subtitle{
     Path:    p,
     Stem:    stem,                  // basename without extension
     Runtime: runtime,               // last cue; zero when unknown
-    Lang:    lang,                  // for the caller; the matcher ignores it
+    Lang:    lang,                  // Match ignores it, Conflicts does not
     Size:    size,                  // for the caller; the matcher ignores it
     Dirs:    dirs,                  // folders between scan root and file
     Date:    date,                  // YYYY-MM-DD, optional

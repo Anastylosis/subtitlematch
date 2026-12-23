@@ -13,7 +13,7 @@ var (
 	fc2Re = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])fc2[-_ ]*(?:ppv[-_ ]*)?(\d{5,7})(?:[^0-9]|$)`)
 	t28Re = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])t28[-_ ]?(\d{3})(?:[^0-9]|$)`)
 	// 010123-001 and 010123_01: month, day, year and a number.
-	datedRe = regexp.MustCompile(`(?:^|[^0-9A-Za-z])((?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{2}(?:-\d{3}|_\d{2,3}))(?:[^0-9A-Za-z]|$)`)
+	datedRe = regexp.MustCompile(`(?:^|[^0-9A-Za-z])((?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[0-2]\d(?:-\d{3}|_\d{2,3}))(?:[^0-9A-Za-z]|$)`)
 	// QZX-123ch and QZX-123uc carry subtitles of their own.
 	subtitledRe = regexp.MustCompile(`(?i)^(ch|uc)(?:[^a-z0-9]|$)`)
 	yearRe      = regexp.MustCompile(`^(19|20)\d{2}$`)
@@ -56,7 +56,11 @@ func codesOf(stripped string) map[string]strength {
 	}
 	in := stripDomain(stripped)
 	for _, m := range datedRe.FindAllStringSubmatch(in, -1) {
-		out[m[1]] = strongCode
+		// Only at the start is it surely no time or date with a counter.
+		out[m[1]] = weakCode
+		if strings.HasPrefix(in, m[1]) {
+			out[m[1]] = strongCode
+		}
 	}
 	in = datedRe.ReplaceAllString(in, "|")
 	in = anyDateRe.ReplaceAllString(in, "|")

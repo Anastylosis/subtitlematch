@@ -75,8 +75,8 @@ type Subtitle struct {
 	// it is known. It is used instead of Runtime and has to agree more closely,
 	// since a transcript may stop early but a video does not.
 	VideoLength time.Duration
-	// Lang is the ISO-639-1 code detected from the file's text. For the
-	// caller; the matcher ignores it, and Size too.
+	// Lang is the ISO-639-1 code detected from the file's text. Match ignores
+	// it, and Size too; Conflicts compares subtitles of one language.
 	Lang string
 	// Size in bytes, for choosing between duplicate transcripts.
 	Size int64
@@ -141,6 +141,8 @@ type Index struct {
 	selected bool            // see IndexOptions
 	ordinary map[string]bool // see findOrdinary
 	oneName  map[string]bool // see countNames
+	// byCreator counts the scenes of each studio and performer.
+	byCreator map[string]int
 }
 
 // IndexOptions says more about a library. The zero value works.
@@ -175,7 +177,8 @@ func NewIndex(scenes []SceneRef, opts IndexOptions) *Index {
 		byStem:  map[string][]int{},
 		vocab:   opts.Vocab,
 
-		selected: opts.Selected,
+		selected:  opts.Selected,
+		byCreator: map[string]int{},
 	}
 	copy(idx.scenes, scenes)
 	type field struct {
@@ -192,8 +195,9 @@ func NewIndex(scenes []SceneRef, opts IndexOptions) *Index {
 		titles[i], stems[i] = read(s.Title), read(s.Stem)
 		s.folders = map[string]bool{}
 		for _, name := range append([]string{s.Studio}, s.Performers...) {
-			if k := squash(name); k != "" {
+			if k := squash(name); k != "" && !s.folders[k] {
 				s.folders[k] = true
+				idx.byCreator[k]++
 			}
 		}
 	}
@@ -371,7 +375,7 @@ func (ix *Index) Match(sub Subtitle, opts MatchOptions) Match {
 			c.because(ReasonExtraNumber, "number not in the video's name")
 		}
 		if c.Has(ReasonCode) && otherWords(subContent, subCodes, sc) {
-			c.because(ReasonOtherWords, "other words")
+			c.because(ReasonTitleMismatch, "other words")
 		}
 		c.scoreRuntime(sub, sc.Duration)
 		if subDateOK && sc.dateOK {
@@ -479,7 +483,7 @@ func (ix *Index) compareWords(c *Candidate, stem string, content map[string]bool
 	rest, _ := withoutNames(content, c.Scene.names)
 	sub, scene := sideBySide(stem, rest, &c.Scene)
 	if swappedWord(sub, scene) {
-		c.because(ReasonOtherWord, "another word in one place")
+		c.because(ReasonWordDiffers, "another word in one place")
 	}
 	filler := func(w string) bool { return fillers[w] }
 	same := slices.Equal(slices.DeleteFunc(sub, filler), slices.DeleteFunc(scene, filler))
@@ -708,7 +712,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	// A candidate that outright disagrees on date has an unresolved
 	// contradiction with the caller's own evidence, so it can be trusted
 	// enough to act on but never enough to skip review outright.
-	if verdict == Confirmed && (top.Has(ReasonDateMismatch, ReasonOtherWords) || top.Has(ReasonFolderName) && !runtimeAgrees ||
+	if verdict == Confirmed && (top.Has(ReasonDateMismatch, ReasonTitleMismatch) || top.Has(ReasonFolderName) && !runtimeAgrees ||
 		top.Has(ReasonExtraNumber) && !top.Has(ReasonFilename)) {
 		return Likely
 	}
@@ -733,5 +737,5 @@ func betterRival(top Candidate, rivals []Candidate, hardID, noRuntime bool) bool
 
 // doubtfulName reports a name that agrees by its measure only.
 func (c Candidate) doubtfulName() bool {
-	return c.Has(ReasonOtherWord, ReasonCommonWords) || c.Has(ReasonExtraCode) && c.NameSim < 0.9
+	return c.Has(ReasonWordDiffers, ReasonCommonWords) || c.Has(ReasonExtraCode) && c.NameSim < 0.9
 }

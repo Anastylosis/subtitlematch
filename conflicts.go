@@ -53,9 +53,9 @@ func differentVideos(a, b Subtitle) bool {
 	if differentCodes(findCodes(a.Stem), findCodes(b.Stem)) {
 		return true
 	}
-	if a.Runtime <= 0 || b.Runtime <= 0 {
+	if a.length() <= 0 || b.length() <= 0 {
 		return false
 	}
-	longer := max(a.Runtime, b.Runtime)
-	return longer-min(a.Runtime, b.Runtime) > window(longer, 60*time.Second, 0.10)
+	longer := max(a.length(), b.length())
+	return longer-min(a.length(), b.length()) > window(longer, 60*time.Second, 0.10)
 }

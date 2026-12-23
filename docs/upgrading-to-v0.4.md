@@ -25,4 +25,4 @@ again when the version beside them differs.
 ## Verdicts
 
 Some matches go from `Confirmed` to `Likely`: about 2 in 100 right ones on generated
-names. The reasons say why: `ReasonCommonWords`, `ReasonExtraCode`, `ReasonOtherWord`.
+names. The reasons say why: `ReasonCommonWords`, `ReasonExtraCode`, `ReasonWordDiffers`.

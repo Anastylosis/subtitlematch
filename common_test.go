@@ -61,9 +61,12 @@ func TestMatch_DatedCode(t *testing.T) {
 func TestIndex_NamesAndWords(t *testing.T) {
 	lib := []SceneRef{
 		{ID: "1", Stem: "a", Title: "Sunshine Diaries", Performers: []string{"Quinn Marsh"}, Duration: mins(20, 0)},
-		{ID: "2", Stem: "b", Title: "Sunshine Harbor", Performers: []string{"Quinn Marsh"}, Duration: mins(40, 0)},
+		{ID: "2", Stem: "b", Title: "Sunshine Harbor", Performers: []string{"Hana Example"}, Duration: mins(40, 0)},
+		{ID: "2b", Stem: "b2", Title: "Sunshine Boats", Studio: "Paper Boat", Duration: mins(45, 0)},
 		{ID: "3", Stem: "c", Title: "Paper Garden", Performers: []string{"Sun Shine"}, Duration: mins(60, 0)},
 		{ID: "4", Stem: "d", Title: "Copper River", Performers: []string{"Molly"}, Duration: mins(80, 0)},
+		{ID: "4b", Stem: "e", Title: "Velvet Night", Performers: []string{"Molly"}, Duration: mins(85, 0)},
+		{ID: "4c", Stem: "f", Title: "Amber Day", Performers: []string{"Molly"}, Duration: mins(90, 0)},
 	}
 	ix := NewIndex(lib, IndexOptions{Vocab: NewVocab([]string{"Quinn Marsh", "Sun Shine", "Molly"})})
 	content, creator := ix.split(tokensOf("Sunshine Diaries"))
