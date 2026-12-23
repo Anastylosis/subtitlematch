@@ -100,6 +100,7 @@ type Candidate struct {
 
 	fit       float64 // RuntimeFit, when both runtimes are known
 	endsEarly bool    // no agreement, but it covers half of the video
+	swapped   bool    // see swappedWord; set for the winner only
 }
 
 // Match is the matcher's answer for a single subtitle.
@@ -216,7 +217,13 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	if maxCandidates <= 0 {
 		maxCandidates = 5
 	}
-	subTokens := Tokens(sub.Stem)
+	given := sub
+	byFolder := folderName(sub)
+	if byFolder != "" {
+		sub.Stem = byFolder
+	}
+	subWords := tokenList(stripTail(sub.Stem))
+	subTokens := listSet(subWords)
 	specific := specificName(sub.Stem, subTokens)
 	subContent, subCreator := ix.vocab.Split(subTokens)
 	// Folder names contribute creator evidence only, never title evidence:
@@ -352,6 +359,25 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		}
 	}
 
+	ranked := rank(scores)
+	if len(ranked) > 0 {
+		top := &ranked[0]
+		content, _ := withoutNames(subContent, top.Scene.names)
+		top.swapped = swappedWord(inOrder(subWords, content), top.Scene.bestWords(content))
+		if byFolder != "" {
+			top.Reasons = append(top.Reasons, "named by its folder")
+		}
+	}
+	verdict := decide(sub, ranked)
+	if len(ranked) > maxCandidates {
+		ranked = ranked[:maxCandidates]
+	}
+
+	return Match{Subtitle: given, Verdict: verdict, Candidates: ranked}
+}
+
+// rank puts the best candidate first.
+func rank(scores map[int]*Candidate) []Candidate {
 	// Library order first and a stable sort, so equal scores and ids cannot
 	// swap places between runs.
 	order := make([]int, 0, len(scores))
@@ -370,12 +396,17 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		return ranked[a].Scene.ID < ranked[b].Scene.ID
 	})
 	// Decided on the full ranking: a rival cut from the list still counts.
-	verdict := decide(sub, ranked)
-	if len(ranked) > maxCandidates {
-		ranked = ranked[:maxCandidates]
-	}
+	return ranked
+}
 
-	return Match{Subtitle: sub, Verdict: verdict, Candidates: ranked}
+// bestWords are the words, in order, of the title or the filename, whichever is
+// closer to content.
+func (s *SceneRef) bestWords(content map[string]bool) []string {
+	name, words := s.Title, s.titleContent
+	if F1(content, s.stemContent) > F1(content, s.titleContent) {
+		name, words = s.Stem, s.stemContent
+	}
+	return inOrder(tokenList(stripTail(name)), words)
 }
 
 func (c *Candidate) scoreRuntime(sub, scene time.Duration) {
@@ -578,7 +609,8 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 			return Confirmed
 		case !identified || top.Score < 45:
 			return Ambiguous
-		case runtimeKnown && !runtimeAgrees, !hardID && top.NameSim < 0.6, shortName && !runtimeAgrees:
+		case runtimeKnown && !runtimeAgrees, !hardID && top.NameSim < 0.6, shortName && !runtimeAgrees,
+			!hardID && top.swapped && !hasReason(top, "date "):
 			return Likely
 		case top.Score >= 90 && gap >= 20, runtimeAgrees && top.Score >= 60:
 			return Confirmed
@@ -589,7 +621,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	// A candidate that outright disagrees on date has an unresolved
 	// contradiction with the caller's own evidence, so it can be trusted
 	// enough to act on but never enough to skip review outright.
-	if verdict == Confirmed && (hasReason(top, "date mismatch") || hasReason(top, "other words") ||
+	if verdict == Confirmed && (hasReason(top, "date mismatch") || hasReason(top, "named by") && !runtimeAgrees || hasReason(top, "other words") ||
 		hasReason(top, "number not in") && !hasReason(top, "filename match")) {
 		return Likely
 	}

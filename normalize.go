@@ -219,8 +219,11 @@ func stripDomain(s string) string {
 // Creator handles stay in; Vocab.Split takes them out.
 func Tokens(s string) map[string]bool { return tokensOf(stripTail(s)) }
 
-func tokensOf(stripped string) map[string]bool {
-	out := map[string]bool{}
+func tokensOf(stripped string) map[string]bool { return listSet(tokenList(stripped)) }
+
+// tokenList gives the same words in the order of the name.
+func tokenList(stripped string) []string {
+	var out []string
 	for _, w := range words(stripTags(cutNumbers(stripped))) {
 		if stopWords[w] || noiseWords[w] || isAllDigits(w) || isDigitIn(w) && noiseWordRe.MatchString(w) {
 			continue
@@ -237,7 +240,7 @@ func tokensOf(stripped string) map[string]bool {
 		if syn, ok := synonyms[w]; ok {
 			w = syn
 		}
-		out[w] = true
+		out = append(out, w)
 	}
 	return out
 }
