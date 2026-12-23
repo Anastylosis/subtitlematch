@@ -125,7 +125,7 @@ func parseCorpus(data string) (entries []corpusEntry, header corpusCounts) {
 	var curFilename string
 
 	var pendingDur string
-	var pendingHasCaption, havePending bool
+	var havePending bool
 	var pendingIdx int // index into cur.scenes of the candidate awaiting its path line
 
 	for _, raw := range strings.Split(data, "\n") {
@@ -182,12 +182,10 @@ func parseCorpus(data string) (entries []corpusEntry, header corpusCounts) {
 		}
 		if m := corpusCandidateRe.FindStringSubmatch(line); m != nil {
 			cur.scenes = append(cur.scenes, SceneRef{
-				ID:         m[1],
-				Duration:   parseCorpusHMS(m[3]),
-				HasCaption: m[4] != "",
+				ID:       m[1],
+				Duration: parseCorpusHMS(m[3]),
 			})
 			pendingDur = m[3]
-			pendingHasCaption = m[4] != ""
 			pendingIdx = len(cur.scenes) - 1
 			havePending = true
 			continue
@@ -199,7 +197,6 @@ func parseCorpus(data string) (entries []corpusEntry, header corpusCounts) {
 				sc.Path = p
 				sc.Stem = stemOf(path.Base(p))
 				sc.Duration = parseCorpusHMS(pendingDur)
-				sc.HasCaption = pendingHasCaption
 				havePending = false
 				continue
 			}

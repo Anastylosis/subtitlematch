@@ -41,6 +41,19 @@ func swappedWord(a, b []string) bool {
 	})
 }
 
+// extraWord reports that a subtitle's name has a word the scene's lacks: its own
+// video may be another one, that is missing here. The other way round is common,
+// since people shorten names, and proves nothing.
+func (ix *Index) extraWord(sub, scene []string, all map[string]bool) bool {
+	given := listSet(scene)
+	return slices.ContainsFunc(sub, func(w string) bool {
+		if given[w] || all[w] || fillers[w] || isHandle(w) || strings.HasSuffix(w, "#") || ix.vocab.isCreator(w) {
+			return false
+		}
+		return !slices.ContainsFunc(scene, func(v string) bool { return alike(w, v) })
+	})
+}
+
 // between calls f with what stands between the pairs of align, until f is true.
 func between(pairs [][2]int, a, b []string, f func(a, b []string) bool) bool {
 	i, j := 0, 0

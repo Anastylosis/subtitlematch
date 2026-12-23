@@ -130,3 +130,62 @@ func TestReadErrorsAreNotAnswers(t *testing.T) {
 		t.Errorf("empty text: %v", err)
 	}
 }
+
+// The subtitle's own video may be another one that is missing here.
+func TestMatch_ExtraWord(t *testing.T) {
+	vocab := NewVocab([]string{"Quinn Marsh", "Riverstone"})
+	for _, tc := range []struct {
+		sub, scene string
+		want       Verdict
+	}{
+		{"Tai-Chi", "Tai", Likely},
+		{"Quiet Harbor Lantern Reunion", "Quiet Harbor Lantern", Likely},
+		{"Quiet Harbor Lantern full video", "Quiet Harbor Lantern", Confirmed},
+		{"riverstone - Quiet Harbor Lantern", "Quiet Harbor Lantern", Confirmed},
+		{"Quiet Harbor Lantern", "Quinn Marsh - Quiet Harbor Lantern Reunion", Confirmed},
+	} {
+		ix := NewIndex([]SceneRef{{ID: "1", Stem: tc.scene, Performers: []string{"Quinn Marsh"}, Duration: mins(20, 5)}}, IndexOptions{Vocab: vocab})
+		m := ix.Match(Subtitle{Stem: tc.sub, Runtime: mins(20, 0)}, MatchOptions{})
+		if m.Verdict != tc.want {
+			t.Errorf("%q against %q: %s %v, want %s", tc.sub, tc.scene, m.Verdict, m.Best().Explain(), tc.want)
+		}
+	}
+}
+
+func TestMatch_OnlyTheDateDiffers(t *testing.T) {
+	ix := NewIndex([]SceneRef{{ID: "1", Stem: "Riverstone_2023_06_11", Duration: mins(20, 5)}}, IndexOptions{})
+	m := ix.Match(Subtitle{Stem: "Riverstone_2023_05_23", Runtime: mins(20, 0)}, MatchOptions{})
+	if m.Verdict == Confirmed || m.Verdict == Likely {
+		t.Errorf("%s %v", m.Verdict, m.Best().Explain())
+	}
+}
+
+func TestMatch_PartIsNoEpisode(t *testing.T) {
+	ix := NewIndex([]SceneRef{{ID: "1", Stem: "Harbor.Garden.S01E03.1080p.WEB.h264-GRP", Duration: mins(22, 32)}}, IndexOptions{})
+	for stem, want := range map[string]Verdict{"Harbor Garden Part 3": Likely, "Harbor Garden - 03": Confirmed, "Harbor Garden Episode 3": Confirmed} {
+		m := ix.Match(Subtitle{Stem: stem, Runtime: mins(22, 27)}, MatchOptions{})
+		if m.Verdict != want {
+			t.Errorf("%q: %s %v, want %s", stem, m.Verdict, m.Best().Explain(), want)
+		}
+	}
+}
+
+// Whatever Match finds, a search by Keys has to find first.
+func TestKeys(t *testing.T) {
+	scene := SceneRef{Stem: "QZX-123 Quiet Harbor", Title: "Paper Boats", Studio: "Riverstone 12", Performers: []string{"Quinn Marsh"}}
+	tokens, codes := Keys(scene)
+	if want := []string{"boat", "harbor", "marsh", "paper", "quiet", "quinn", "qzx", "riverstone"}; !slices.Equal(tokens, want) {
+		t.Errorf("tokens %v, want %v", tokens, want)
+	}
+	if !slices.Equal(codes, []string{"QZX-123"}) {
+		t.Errorf("codes %v", codes)
+	}
+	for _, stem := range []string{"01", "2023-05-23 14-30-00", "01.en"} {
+		if tokens, _ := Keys(SceneRef{Stem: stem}); len(tokens) != 1 {
+			t.Errorf("%q: %v", stem, tokens)
+		}
+	}
+	if a, b := Tokens("01.en"), Tokens("01"); !slices.Equal(a, b) {
+		t.Errorf("%v, %v", a, b)
+	}
+}

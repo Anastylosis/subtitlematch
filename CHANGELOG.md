@@ -9,8 +9,14 @@ how this file is kept is in [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release)
 The API changes: see [upgrading to v0.4](docs/upgrading-to-v0.4.md).
 
 - **Fewer wrong `Confirmed`.** Sharing only words that many videos of the library share,
-  a code that only the subtitle has, or a repeated word in the place of another, is
-  `Likely` at best
+  a code or a word that only the subtitle has, or a repeated word in the place of
+  another, is `Likely` at best. So is `Part 3` for `S01E03`. Names that differ only in
+  their date are `Ambiguous`
+- **Languages.** `DetectLanguage` called Romanian and Catalan Spanish, Belarusian Russian,
+  and often Danish German. It now knows 30 languages, answers "unknown" for their
+  neighbours, and reads files in older encodings and UTF-16 without a mark
+- `Keys` gives the tokens and codes a scene is filed under. A name without words, such
+  as `01`, is its own token
 - `Subtitle.VideoLength`, for callers that know the length of the subtitle's video
 - Codes made of a date: `010123-001`, `010123_01`
 - A performer with a name of one word counts as evidence, and a creator called like an
@@ -19,7 +25,7 @@ The API changes: see [upgrading to v0.4](docs/upgrading-to-v0.4.md).
 - `NewIndex` and `Match` take options; `Runtime` and `DetectLanguage` return errors;
   `Tokens` and `Codes` return sorted slices
 - `KeyVersion` is 3: compute stored tokens and codes again
-- Removed: `F1`, `Overlap`, `StripNoise`, `Vocab.IsCreator`, `Vocab.Split`
+- Removed: `SceneRef.HasCaption`, `F1`, `Overlap`, `StripNoise`, `Vocab.IsCreator`, `Vocab.Split`
 
 ## v0.3.0 (2026-12-23) — safer verdicts, names in any script, episode numbers
 

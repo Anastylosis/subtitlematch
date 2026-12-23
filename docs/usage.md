@@ -119,16 +119,18 @@ if m.Best().Has(subs.ReasonDateMismatch) {
 |---|---|
 | `Runtime(r)` | last cue time from an SRT, VTT or ASS stream; `ErrNoCues` when it has none, another error when it cannot be read to its end |
 | `RuntimeFit(sub, scene)` | agreement score and delta for two durations |
-| `DetectLanguage(r)` | ISO-639-1 code from subtitle text; `ErrUnknownLanguage` when none fits, or two about equally |
+| `DetectLanguage(r)` | ISO-639-1 code from subtitle text, in UTF-8, UTF-16 or an older encoding; `ErrUnknownLanguage` when none fits, or two about equally. Knows ar, bg, cs, da, de, el, en, es, fa, fi, fr, he, hu, id, it, ja, ko, nl, no, pl, pt, ro, ru, sk, sv, th, tr, uk, vi and zh |
 | `Tokens(s)`, `Codes(s)` | normalised words and studio/JAV codes, sorted; only the first 4 KiB of `s` are read |
+| `Keys(scene)` | the tokens and codes `NewIndex` files a scene under |
 | `Conflicts(matches)` | videos that several subtitles of one language claim, and whether those can be transcripts of one video |
 | `SplitLang(stem)` | the stem without its language part, and the language: `clip.pt-BR.forced` gives `clip` and `pt` |
 | `HMS(d)` | duration as `H:MM:SS`, for reports |
 
 ## Storing tokens and codes
 
-The output of `Tokens` and `Codes` can be stored, for example to find candidates
-with a database index before matching. It changes when the rules for names do.
+The output of `Keys` can be stored, to find candidates with a database index before
+matching. Look a subtitle up by the `Keys` of a `SceneRef` with its names. `Tokens` and
+`Codes` do the same for a single name. The output changes when the rules for names do.
 `KeyVersion` changes with it: keep the value beside the stored keys, and compute
 them again when it differs.
 

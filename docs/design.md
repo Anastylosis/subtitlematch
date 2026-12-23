@@ -98,9 +98,9 @@ ten times rarer, and so does a creator, unless much of the library is theirs. Na
 
 This needs the whole library: below 500 scenes, or with `IndexOptions.Selected`, it is
 off. On 2,500 generated scenes, titles that differ by one word from the subtitle's
-were wrongly confirmed 66 times in 191 when the runtime agreed as well, and now 9
-times, 5 of them videos with the very same name. It cost 48 of 1,940 right
-confirmations, which became `Likely`.
+were wrongly confirmed 66 times in 191 when the runtime agreed as well. With this and
+the rules for swapped and extra words below it is 7, 5 of them videos with the very same
+name. It cost 57 of 1,940 right confirmations, which became `Likely`.
 
 A code that only the subtitle has counts against a partly matching name in the same
 way: `QZX-114 Velvet Orchard Compass` is probably not `Velvet Compass`.
@@ -311,15 +311,39 @@ the subtitle has and a shared code between two unlike titles.
 A word swapped for another in the same place holds a match back too, unless a code,
 the exact name or the date agrees. `Quiet Harbor Morning` shares two words of three
 with `Quiet Harbor Evening`, and episodes of a show often have one length. The names
-are laid side by side in order: words added or left out are fine, one in the place
-of another is not. Spelling variants, creator handles and words such as `full video`
+are laid side by side in order. A word that only the subtitle has counts too
+(`Tai-Chi` is not `Tai`): its own video may be missing. Spelling variants, creator handles and words such as `full video`
 do not count. Numbers inside a title are compared the same way, and a performer's name
 that is part of the title counts as a word: `Molly's First Lesson` is not
 `Emma's First Lesson`. Looking only at which words each side lacks was tried first and
 turned ten of 44 right matches of a real library into `Likely`, all of them over a
 handle in front of the title.
 
+A date that disagrees when the names share one word at most (`Riverstone_2023_05_23`)
+leaves nothing to go by: `Ambiguous`.
+
+`Part 3` and `S01E03` are not the same number.
+
 ### What this does not catch
 
-A lone `Quiet Harbor` for a subtitle called `Quiet Harbor Evening`, when both have
-the same length by chance: words left out are too common to hold back.
+A lone `Quiet Harbor Evening` for a subtitle called `Quiet Harbor`, when both have the
+same length by chance. People shorten names all the time: holding these back as well
+turned ten of 44 right matches of a real library into `Likely`.
+
+## Language
+
+A media manager takes the language from the filename, so a wrong one is worse than
+none. Scripts settle most of it, and letters that only some languages have the rest
+(`ї`, `ъ`, `پ`). For the Latin script the share of each language's 60 or so most
+frequent words is compared. They were counted in half of the sentences of
+[Tatoeba](https://tatoeba.org) and tried on the other half. Of 300 samples per
+language with 60 lines each, all came out right or unknown, and 96% or more right;
+with 12 lines at least 80%, Danish, Norwegian, Indonesian and Turkish being the hard
+ones.
+
+Languages it does not report, such as Catalan, Croatian or Estonian, have lists too.
+Without them Catalan passed for Spanish and Afrikaans for Dutch.
+
+Files that are not UTF-8 are read with each of the older encodings that fit. The right
+one gives a text made of its script's frequent letters, a wrong one of rare letters.
+Shift-JIS, EUC-JP, GBK, Big5, EUC-KR, KOI8-R and Windows 874 and 1250 to 1256 are known.

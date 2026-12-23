@@ -199,7 +199,8 @@ func (n numbers) compare(other numbers) (agree bool, conflict string) {
 			}
 			for v := range bare {
 				if named[k][v] {
-					return true, ""
+					// "Part 3" ends in a bare 3 too, and is no episode.
+					return !pair[0].named(), ""
 				}
 			}
 			return false, k + " number"
@@ -207,6 +208,9 @@ func (n numbers) compare(other numbers) (agree bool, conflict string) {
 	}
 	return false, ""
 }
+
+// named reports a number with "part" or "episode" beside it.
+func (n numbers) named() bool { return len(n["part"]) > 0 || len(n["episode"]) > 0 }
 
 // laterInSeries reports a number above one: the name is of a sequel, a second
 // part or a later episode.

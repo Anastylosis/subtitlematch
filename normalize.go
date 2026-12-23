@@ -17,6 +17,7 @@
 package subtitlematch
 
 import (
+	"maps"
 	"regexp"
 	"strings"
 	"unicode"
@@ -212,8 +213,35 @@ func stripDomain(s string) string {
 // Tokens reduces a name to its comparable words: noise stripped, case and
 // accents folded, stop words and numbers dropped, synonyms folded. Scripts
 // written without spaces give overlapping pairs of characters instead of words.
-// Creators' names stay in. The words are sorted, each once.
-func Tokens(s string) []string { return sortedKeys(tokensOf(stripTail(s))) }
+// Creators' names stay in. The words are sorted, each once. A name without any,
+// such as "01" or a time, is a word itself, so that a search can find it.
+func Tokens(s string) []string {
+	out := sortedKeys(tokensOf(stripTail(s)))
+	if len(out) == 0 {
+		base, _ := SplitLang(s)
+		if key := stemKey(cutLong(base)); key != "" {
+			return []string{key}
+		}
+	}
+	return out
+}
+
+// Keys returns what NewIndex files a scene under: the Tokens of all its names, and
+// the Codes of its filename and title. A caller that searches a database for the
+// scenes to match can store them, and look up a subtitle by those of a SceneRef
+// with its names. Either is nil when there are none. See KeyVersion.
+func Keys(scene SceneRef) (tokens, codes []string) {
+	words, found := map[string]bool{}, map[string]bool{}
+	// Name by name: joined, a code could form across two of them.
+	for _, name := range []string{scene.Stem, scene.Title} {
+		maps.Copy(words, listSet(Tokens(name)))
+		maps.Copy(found, listSet(Codes(name)))
+	}
+	for _, name := range append([]string{scene.Studio}, scene.Performers...) {
+		maps.Copy(words, listSet(Tokens(name)))
+	}
+	return sortedKeys(words), sortedKeys(found)
+}
 
 func tokensOf(stripped string) map[string]bool { return listSet(tokenList(stripped)) }
 

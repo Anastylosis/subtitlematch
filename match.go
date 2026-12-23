@@ -31,14 +31,11 @@ type SceneRef struct {
 	Date       string
 	Studio     string
 	Performers []string
-	// Path of the scene's primary file, as Stash reports it.
+	// Path of the scene's primary file. For the caller; the matcher reads Stem.
 	Path string
 	// Basename stem of that file, without extension.
 	Stem     string
 	Duration time.Duration
-	// HasCaption is true when the scene already carries a caption track in
-	// this subtitle's language. For the caller; the matcher ignores it.
-	HasCaption bool
 
 	// tokens is every meaningful word from filename, title, studio and cast.
 	// It drives candidate lookup; creator holds the handles split out of it.
@@ -65,7 +62,7 @@ type SceneRef struct {
 
 // Subtitle is one loose subtitle file to place.
 type Subtitle struct {
-	// Path as reported by the backend that listed it.
+	// Path as reported by the backend that listed it. For the caller.
 	Path string
 	// Stem is the basename without its extension.
 	Stem string
@@ -105,6 +102,7 @@ type Candidate struct {
 
 	fit       float64 // RuntimeFit, when both runtimes are known
 	endsEarly bool    // no agreement, but it covers half of the video
+	onlyDate  bool    // the date is all that could tell, and it disagrees
 }
 
 // length is what is compared with a scene's duration.
@@ -485,6 +483,12 @@ func (ix *Index) compareWords(c *Candidate, stem string, content map[string]bool
 	if swappedWord(sub, scene) {
 		c.because(ReasonWordDiffers, "another word in one place")
 	}
+	if ix.extraWord(sub, scene, c.Scene.tokens) {
+		c.because(ReasonExtraWord, "word not in the video's name")
+	}
+	if c.Has(ReasonDateMismatch) && len(rest) < 2 {
+		c.onlyDate = true
+	}
 	filler := func(w string) bool { return fillers[w] }
 	same := slices.Equal(slices.DeleteFunc(sub, filler), slices.DeleteFunc(scene, filler))
 	if c.NameSim > 0 && !same && ix.commonWords(c, rest) {
@@ -643,6 +647,9 @@ func differentCodes(a, b map[string]strength) bool {
 }
 
 func sortedKeys[V any](m map[string]V) []string {
+	if len(m) == 0 {
+		return nil
+	}
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)
@@ -685,7 +692,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 
 	verdict := func() Verdict {
 		switch {
-		case gap < 15, top.Has(ReasonDifferentCode, ReasonDifferentNumber):
+		case gap < 15, top.Has(ReasonDifferentCode, ReasonDifferentNumber), top.onlyDate && !hardID:
 			return Ambiguous
 		case betterRival(top, ranked[1:], hardID, runtimeKnown && !runtimeAgrees):
 			return Ambiguous
@@ -737,5 +744,5 @@ func betterRival(top Candidate, rivals []Candidate, hardID, noRuntime bool) bool
 
 // doubtfulName reports a name that agrees by its measure only.
 func (c Candidate) doubtfulName() bool {
-	return c.Has(ReasonWordDiffers, ReasonCommonWords) || c.Has(ReasonExtraCode) && c.NameSim < 0.9
+	return c.Has(ReasonWordDiffers, ReasonExtraWord, ReasonCommonWords) || c.Has(ReasonExtraCode) && c.NameSim < 0.9
 }

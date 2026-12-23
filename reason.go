@@ -28,6 +28,7 @@ const (
 	ReasonExtraCode       ReasonKind = "extra-code"     // only the subtitle has a code
 	ReasonTitleMismatch   ReasonKind = "title-mismatch" // the code agrees, the titles do not
 	ReasonWordDiffers     ReasonKind = "word-differs"   // one word stands where the video has another
+	ReasonExtraWord       ReasonKind = "extra-word"     // only the subtitle has a word
 	ReasonCommonWords     ReasonKind = "common-words"   // many videos share these words
 	ReasonFolderName      ReasonKind = "folder-name"    // the name is the folder's, not the file's
 )
