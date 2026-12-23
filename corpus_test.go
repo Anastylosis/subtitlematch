@@ -387,8 +387,8 @@ func TestCorpusReplayJSONParsesDatesAndTriggersDateMismatch(t *testing.T) {
 	if decoy.sub.Date != "" {
 		t.Fatalf("subtitle date = %q, want empty (JSON has no subtitle date field)", decoy.sub.Date)
 	}
-	ix := NewIndex(decoy.scenes, nil)
-	m := ix.Match(decoy.sub, 5)
+	ix := NewIndex(decoy.scenes, IndexOptions{})
+	m := ix.Match(decoy.sub, MatchOptions{})
 
 	var sceneTwo *Candidate
 	for i := range m.Candidates {
@@ -399,13 +399,7 @@ func TestCorpusReplayJSONParsesDatesAndTriggersDateMismatch(t *testing.T) {
 	if sceneTwo == nil {
 		t.Fatalf("scene 2 not scored as a candidate: %+v", m.Candidates)
 	}
-	found := false
-	for _, r := range sceneTwo.Reasons {
-		if strings.HasPrefix(r, "date mismatch") {
-			found = true
-		}
-	}
-	if !found {
+	if !sceneTwo.Has(ReasonDateMismatch) {
 		t.Errorf("scene 2 reasons = %v, want one starting with %q", sceneTwo.Reasons, "date mismatch")
 	}
 }
@@ -463,8 +457,8 @@ func TestCorpusReplay(t *testing.T) {
 	var recordedTally, replayedTally corpusCounts
 	var diffs []string
 	for _, e := range entries {
-		ix := NewIndex(e.scenes, nil)
-		m := ix.Match(e.sub, 5)
+		ix := NewIndex(e.scenes, IndexOptions{})
+		m := ix.Match(e.sub, MatchOptions{})
 		replayed[e.sub.Stem] = m.Verdict
 		recordedTally.add(e.verdict)
 		replayedTally.add(m.Verdict)

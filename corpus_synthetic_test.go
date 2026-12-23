@@ -130,12 +130,12 @@ func TestSyntheticCorpus_MissingVideos(t *testing.T) {
 			kept = append(kept, s)
 		}
 	}
-	ix := NewIndex(kept, synthVocab())
+	ix := NewIndex(kept, IndexOptions{Vocab: synthVocab()})
 	cases, wrong := synthCases(rng, missing), 0
 	var mu sync.Mutex
 	inParallel(len(cases), func(i int) {
 		c := cases[i]
-		m := ix.Match(c.sub, 5)
+		m := ix.Match(c.sub, MatchOptions{})
 		if m.Verdict != Confirmed {
 			return
 		}
@@ -167,7 +167,7 @@ func TestSyntheticCorpus(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	scenes := synthLibrary(rng, 400)
 	cases := synthCases(rng, scenes)
-	full := NewIndex(scenes, synthVocab())
+	full := NewIndex(scenes, IndexOptions{Vocab: synthVocab()})
 	total, confirmed := map[string]int{}, map[string]int{}
 	wrong := 0
 	var mu sync.Mutex
@@ -178,7 +178,7 @@ func TestSyntheticCorpus(t *testing.T) {
 	}
 	inParallel(len(cases), func(i int) {
 		c := cases[i]
-		m := full.Match(c.sub, 5)
+		m := full.Match(c.sub, MatchOptions{})
 		mu.Lock()
 		defer mu.Unlock()
 		total[c.kind]++
@@ -199,7 +199,7 @@ func TestSyntheticCorpus(t *testing.T) {
 			}
 			sub := c.sub
 			sub.Runtime = decoy.Duration - 5*time.Second
-			if m := NewIndex([]SceneRef{decoy}, synthVocab()).Match(sub, 5); m.Verdict == Confirmed {
+			if m := NewIndex([]SceneRef{decoy}, IndexOptions{Vocab: synthVocab()}).Match(sub, MatchOptions{}); m.Verdict == Confirmed {
 				report("missing video, "+c.kind, c, m)
 			}
 		}
@@ -222,26 +222,26 @@ func TestMatch_Properties(t *testing.T) {
 	rng := rand.New(rand.NewSource(2))
 	scenes := synthLibrary(rng, 80)
 	cases := synthCases(rng, scenes)
-	ix := NewIndex(scenes, synthVocab())
+	ix := NewIndex(scenes, IndexOptions{Vocab: synthVocab()})
 	shuffled := append([]SceneRef{}, scenes...)
 	rng.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
-	other := NewIndex(shuffled, synthVocab())
+	other := NewIndex(shuffled, IndexOptions{Vocab: synthVocab()})
 	inParallel(len(cases), func(i int) {
 		c := cases[i]
-		m := ix.Match(c.sub, 5)
-		if again := ix.Match(c.sub, 5); !reflect.DeepEqual(m, again) {
+		m := ix.Match(c.sub, MatchOptions{})
+		if again := ix.Match(c.sub, MatchOptions{}); !reflect.DeepEqual(m, again) {
 			t.Errorf("%q: two runs differ", c.sub.Stem)
 		}
-		if one := ix.Match(c.sub, 1); one.Verdict != m.Verdict {
+		if one := ix.Match(c.sub, MatchOptions{Candidates: 1}); one.Verdict != m.Verdict {
 			t.Errorf("%q: %s with one candidate, %s with five", c.sub.Stem, one.Verdict, m.Verdict)
 		}
-		if o := other.Match(c.sub, 5); o.Verdict != m.Verdict {
+		if o := other.Match(c.sub, MatchOptions{}); o.Verdict != m.Verdict {
 			t.Errorf("%q: %s, but %s with the library in another order", c.sub.Stem, m.Verdict, o.Verdict)
 		}
 		if m.Verdict == Confirmed && i%5 == 0 {
 			twin := m.Best().Scene
 			twin.ID = "twin"
-			if d := NewIndex([]SceneRef{m.Best().Scene, twin}, synthVocab()).Match(c.sub, 5); d.Verdict == Confirmed {
+			if d := NewIndex([]SceneRef{m.Best().Scene, twin}, IndexOptions{Vocab: synthVocab()}).Match(c.sub, MatchOptions{}); d.Verdict == Confirmed {
 				t.Errorf("%q: confirmed although two scenes are the same", c.sub.Stem)
 			}
 		}

@@ -27,7 +27,7 @@ import (
 
 // KeyVersion changes whenever Tokens or Codes may return something else for the
 // same name. A caller that stores their output must compute it again then.
-const KeyVersion = 2
+const KeyVersion = 3
 
 var (
 	// What tools add to the end of a name, taken off until none is left.
@@ -194,11 +194,7 @@ func looksRandom(id string) bool {
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 func isLower(c byte) bool { return c >= 'a' && c <= 'z' }
 
-// StripNoise removes scraper and transcoder junk from a filename stem.
-func StripNoise(stem string) string {
-	return stripTags(stripTail(stem))
-}
-
+// stripTags removes what says how a file was made, not what it shows.
 func stripTags(s string) string {
 	s = strings.ReplaceAll(s, "_", " ")
 	s = stripDomain(s)
@@ -216,8 +212,8 @@ func stripDomain(s string) string {
 // Tokens reduces a name to its comparable words: noise stripped, case and
 // accents folded, stop words and numbers dropped, synonyms folded. Scripts
 // written without spaces give overlapping pairs of characters instead of words.
-// Creator handles stay in; Vocab.Split takes them out.
-func Tokens(s string) map[string]bool { return tokensOf(stripTail(s)) }
+// Creators' names stay in. The words are sorted, each once.
+func Tokens(s string) []string { return sortedKeys(tokensOf(stripTail(s))) }
 
 func tokensOf(stripped string) map[string]bool { return listSet(tokenList(stripped)) }
 
@@ -334,10 +330,10 @@ func isASCII(s string) bool {
 	return true
 }
 
-// F1 is the harmonic mean of precision and recall between two token sets. It
+// f1 is the harmonic mean of precision and recall between two token sets. It
 // is symmetric-ish and penalises both missing and extra words, which suits
 // comparing a filename against a title where either may carry more detail.
-func F1(a, b map[string]bool) float64 {
+func f1(a, b map[string]bool) float64 {
 	if len(a) == 0 || len(b) == 0 {
 		return 0
 	}
@@ -355,8 +351,8 @@ func F1(a, b map[string]bool) float64 {
 	return 2 * p * r / (p + r)
 }
 
-// Overlap counts tokens present in both sets.
-func Overlap(a, b map[string]bool) int {
+// overlap counts tokens present in both sets.
+func overlap(a, b map[string]bool) int {
 	var n int
 	for w := range a {
 		if b[w] {

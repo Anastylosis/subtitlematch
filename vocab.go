@@ -46,10 +46,10 @@ func (v *Vocab) Len() int {
 	return len(v.squashed)
 }
 
-// IsCreator reports whether a token names a creator. Scrapers bolt suffixes
+// isCreator reports whether a token names a creator. Scrapers bolt suffixes
 // on ("riverstonexxx"), so a token also counts when it starts with a known
 // handle; trailing digits are ignored for the same reason.
-func (v *Vocab) IsCreator(tok string) bool {
+func (v *Vocab) isCreator(tok string) bool {
 	if v == nil || tok == "" {
 		return false
 	}
@@ -68,12 +68,12 @@ func (v *Vocab) IsCreator(tok string) bool {
 	return false
 }
 
-// Split partitions tokens into content and creator sets.
-func (v *Vocab) Split(toks map[string]bool) (content, creator map[string]bool) {
+// split partitions tokens into content and creator sets.
+func (v *Vocab) split(toks map[string]bool) (content, creator map[string]bool) {
 	content = map[string]bool{}
 	creator = map[string]bool{}
 	for t := range toks {
-		if v.IsCreator(t) {
+		if v.isCreator(t) {
 			creator[t] = true
 		} else {
 			content[t] = true

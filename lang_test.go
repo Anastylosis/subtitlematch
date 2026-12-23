@@ -1,6 +1,7 @@
 package subtitlematch
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -45,9 +46,9 @@ No sé lo que quiero, pero es mi decisión y no la tuya.`, "es"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, _, ok := DetectLanguage(strings.NewReader(tc.text))
-			if !ok {
-				t.Fatalf("DetectLanguage returned ok=false")
+			got, _, err := DetectLanguage(strings.NewReader(tc.text))
+			if err != nil {
+				t.Fatal(err)
 			}
 			if got != tc.want {
 				t.Errorf("DetectLanguage = %q, want %q", got, tc.want)
@@ -64,13 +65,13 @@ func TestDetectLanguage_IgnoresMarkup(t *testing.T) {
 2
 00:00:04,000 --> 00:00:06,000
 `
-	if _, _, ok := DetectLanguage(strings.NewReader(only)); ok {
+	if _, _, err := DetectLanguage(strings.NewReader(only)); !errors.Is(err, ErrUnknownLanguage) {
 		t.Error("expected ok=false when the file has no dialogue")
 	}
 }
 
 func TestDetectLanguage_Empty(t *testing.T) {
-	if _, _, ok := DetectLanguage(strings.NewReader("")); ok {
+	if _, _, err := DetectLanguage(strings.NewReader("")); !errors.Is(err, ErrUnknownLanguage) {
 		t.Error("expected ok=false for empty input")
 	}
 }
@@ -92,8 +93,8 @@ func TestDetectLanguage_Doubtful(t *testing.T) {
 		{"ass and markup", "[Events]\nDialogue: 0,0:01:02.50,0:01:04.25,Default,,0,0,0,,{\\i1}You know <i>what</i> this is\\Nand I have it here\n", "en"},
 	} {
 		for i := 0; i < 20; i++ {
-			if got, _, ok := DetectLanguage(strings.NewReader(tc.text)); got != tc.want || ok != (tc.want != "") {
-				t.Errorf("%s: DetectLanguage = (%q, %v), want %q", tc.name, got, ok, tc.want)
+			if got, _, err := DetectLanguage(strings.NewReader(tc.text)); got != tc.want || (err == nil) != (tc.want != "") {
+				t.Errorf("%s: DetectLanguage = (%q, %v), want %q", tc.name, got, err, tc.want)
 				break
 			}
 		}

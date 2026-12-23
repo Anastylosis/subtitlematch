@@ -71,6 +71,10 @@ type Subtitle struct {
 	Stem string
 	// Runtime is the last cue time; zero when unknown.
 	Runtime time.Duration
+	// VideoLength is the length of the video the subtitle was made for, when
+	// it is known. It is used instead of Runtime and has to agree more closely,
+	// since a transcript may stop early but a video does not.
+	VideoLength time.Duration
 	// Lang is the ISO-639-1 code detected from the file's text. For the
 	// caller; the matcher ignores it, and Size too.
 	Lang string
@@ -97,11 +101,18 @@ type Candidate struct {
 	// can require real name agreement and not a runtime-inflated score.
 	NameSim float64
 	// Reasons explains the score in human terms, for the report.
-	Reasons []string
+	Reasons []Reason
 
 	fit       float64 // RuntimeFit, when both runtimes are known
 	endsEarly bool    // no agreement, but it covers half of the video
-	swapped   bool    // see swappedWord; set for the winner only
+}
+
+// length is what is compared with a scene's duration.
+func (s Subtitle) length() time.Duration {
+	if s.VideoLength > 0 {
+		return s.VideoLength
+	}
+	return s.Runtime
 }
 
 // Match is the matcher's answer for a single subtitle.
@@ -126,47 +137,90 @@ type Index struct {
 	byToken map[string][]int
 	byStem  map[string][]int
 	vocab   *Vocab
+
+	selected bool            // see IndexOptions
+	ordinary map[string]bool // see findOrdinary
+	oneName  map[string]bool // see countNames
+}
+
+// IndexOptions says more about a library. The zero value works.
+type IndexOptions struct {
+	// Vocab tells creators' handles from title words. Without one, every word
+	// counts as part of the title.
+	Vocab *Vocab
+	// Selected means the scenes were already picked for the subtitle, by its
+	// words for example. How often a word occurs among them then says nothing
+	// about how rare it is, and is not used.
+	Selected bool
+}
+
+// MatchOptions changes how one subtitle is matched. The zero value works.
+type MatchOptions struct {
+	// Candidates is how many to return at most, 5 when 0. It does not change
+	// the verdict.
+	Candidates int
 }
 
 // tokenDFCap ignores tokens appearing in more scenes than this. Words like
 // "mom" discriminate nothing and their postings dominate lookup cost.
 const tokenDFCap = 4000
 
-// NewIndex preprocesses scenes for matching.
-//
-// vocab may be nil, in which case every token counts as content — matching
-// still works, it just loses the ability to tell "same creator" apart from
-// "same scene".
-func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
+// NewIndex preprocesses scenes for matching. The Index can be used by several
+// goroutines at once.
+func NewIndex(scenes []SceneRef, opts IndexOptions) *Index {
 	idx := &Index{
 		scenes:  make([]SceneRef, len(scenes)),
 		byCode:  map[string][]int{},
 		byToken: map[string][]int{},
 		byStem:  map[string][]int{},
-		vocab:   vocab,
+		vocab:   opts.Vocab,
+
+		selected: opts.Selected,
 	}
 	copy(idx.scenes, scenes)
+	type field struct {
+		stripped string
+		tokens   map[string]bool
+	}
+	read := func(text string) field {
+		stripped := stripTail(text)
+		return field{stripped, tokensOf(stripped)}
+	}
+	titles, stems := make([]field, len(scenes)), make([]field, len(scenes))
+	for i := range idx.scenes {
+		s := &idx.scenes[i]
+		titles[i], stems[i] = read(s.Title), read(s.Stem)
+		s.folders = map[string]bool{}
+		for _, name := range append([]string{s.Studio}, s.Performers...) {
+			if k := squash(name); k != "" {
+				s.folders[k] = true
+			}
+		}
+	}
+	if idx.vocab.Len() > 0 {
+		idx.findOrdinary(func(i int) []map[string]bool {
+			return []map[string]bool{titles[i].tokens, stems[i].tokens}
+		})
+	}
 	for i := range idx.scenes {
 		s := &idx.scenes[i]
 		s.tokens, s.creator, s.codes = map[string]bool{}, map[string]bool{}, map[string]strength{}
 		// Field by field: a code or a name must not form across two of them.
-		field := func(text string, codes bool) (content map[string]bool) {
-			stripped := stripTail(text)
+		add := func(f field, codes bool) (content map[string]bool) {
 			if codes {
-				for code, st := range codesOf(stripped) {
+				for code, st := range codesOf(f.stripped) {
 					s.codes[code] = max(s.codes[code], st)
 				}
 			}
-			toks := tokensOf(stripped)
-			content, creator := vocab.Split(toks)
-			maps.Copy(s.tokens, toks)
+			content, creator := idx.split(f.tokens)
+			maps.Copy(s.tokens, f.tokens)
 			maps.Copy(s.creator, creator)
 			return content
 		}
-		s.titleContent, s.stemContent = field(s.Title, true), field(s.Stem, true)
+		s.titleContent, s.stemContent = add(titles[i], true), add(stems[i], true)
 		for _, name := range append([]string{s.Studio}, s.Performers...) {
 			// The names in words too, not only as squashed handles.
-			who := field(name, false)
+			who := add(read(name), false)
 			maps.Copy(s.creator, who)
 			if len(who) > 0 {
 				s.names = append(s.names, who)
@@ -178,12 +232,6 @@ func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
 			s.date, s.dateOK = parseDate(subDate(s.Stem))
 		}
 		s.numbers = nameNumbers(s.Stem, s.Title)
-		s.folders = map[string]bool{}
-		for _, name := range append([]string{s.Studio}, s.Performers...) {
-			if k := squash(name); k != "" {
-				s.folders[k] = true
-			}
-		}
 		if s.stemKey = stemKey(s.Stem); s.stemKey != "" {
 			idx.byStem[s.stemKey] = append(idx.byStem[s.stemKey], i)
 		}
@@ -194,14 +242,15 @@ func NewIndex(scenes []SceneRef, vocab *Vocab) *Index {
 			idx.byToken[t] = append(idx.byToken[t], i)
 		}
 	}
+	idx.countNames()
 	return idx
 }
 
 // Len reports how many scenes are indexed.
 func (ix *Index) Len() int { return len(ix.scenes) }
 
-// Match scores a subtitle against the library and returns a verdict with up to
-// maxCandidates ranked possibilities.
+// Match scores a subtitle against the library and returns a verdict with the best
+// possibilities, best first.
 //
 // Scoring is additive across independent signals, so agreement between two weak
 // signals can outweigh one strong-looking name match:
@@ -214,7 +263,8 @@ func (ix *Index) Len() int { return len(ix.scenes) }
 //	                   subtitle covers half the video and just ends early
 //	part/episode number +10, and a different one subtracts 40
 //	matching date (±2d) +25, and a disagreement beyond that subtracts 40
-func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
+func (ix *Index) Match(sub Subtitle, opts MatchOptions) Match {
+	maxCandidates := opts.Candidates
 	if maxCandidates <= 0 {
 		maxCandidates = 5
 	}
@@ -223,9 +273,9 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	if byFolder != "" {
 		sub.Stem = byFolder
 	}
-	subTokens := Tokens(sub.Stem)
+	subTokens := tokensOf(stripTail(sub.Stem))
 	specific := specificName(sub.Stem, subTokens)
-	subContent, subCreator := ix.vocab.Split(subTokens)
+	subContent, subCreator := ix.split(subTokens)
 	// Folder names contribute creator evidence only, never title evidence:
 	// "Subs/Some Performer/Subs/clip.srt" says who, not what. Whole names
 	// only: "English" is a language folder, not "English Garden Films".
@@ -252,39 +302,7 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		return c
 	}
 
-	// Looked up directly, not among the candidates below: a name may hold
-	// nothing that counts as a token. <stem>.<lang> is the same name.
-	base, _ := SplitLang(sub.Stem)
-	keys := map[string]bool{stemKey(sub.Stem): true, stemKey(base): true}
-	for _, key := range sortedKeys(keys) {
-		for _, i := range ix.byStem[key] {
-			c := get(i)
-			c.Score += 100
-			if specific {
-				c.Reasons = append(c.Reasons, "filename match")
-			} else {
-				c.Reasons = append(c.Reasons, "same short name")
-			}
-		}
-	}
-
-	// Sorted, so reasons read the same on every run. Several shared codes are
-	// still one identification and score once.
-	for _, code := range sortedKeys(subCodes) {
-		for _, i := range ix.byCode[code] {
-			c := get(i)
-			switch strong := max(subCodes[code], ix.scenes[i].codes[code]) == strongCode; {
-			case strong && !hasReason(*c, "code"):
-				c.Score += 60
-				c.Reasons = append(c.Reasons, "code "+code)
-			case strong:
-				c.Reasons = append(c.Reasons, "code "+code)
-			default:
-				c.Score += 20
-				c.Reasons = append(c.Reasons, "possible code "+code)
-			}
-		}
-	}
+	ix.lookUp(sub.Stem, specific, subCodes, get)
 
 	// Candidate set from shared discriminating tokens.
 	hits := map[int]int{}
@@ -310,8 +328,8 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		// the better one wins, so a library that titles its scenes and one
 		// that encodes everything in filenames both match well.
 		content, named := withoutNames(subContent, sc.names)
-		titleSim := F1(content, sc.titleContent)
-		stemSim := F1(content, sc.stemContent)
+		titleSim := f1(content, sc.titleContent)
+		stemSim := f1(content, sc.stemContent)
 		sim, via := titleSim, "title"
 		if stemSim > sim {
 			sim, via = stemSim, "filename"
@@ -323,37 +341,39 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 		c.Score += 70 * sim
 		c.NameSim = sim
 		if sim > 0 {
-			c.Reasons = append(c.Reasons, via+" "+pct(sim))
+			c.because(ReasonName, via+" "+pct(sim))
 		}
 		// Creator agreement is real but weak evidence: it narrows the field
 		// without ever deciding on its own.
-		if named || Overlap(subCreator, sc.creator) > 0 || Overlap(subFolders, sc.folders) > 0 || startsWithAny(subCreator, sc.folders) {
+		if named || ix.namesOne(subTokens, sc) || overlap(subCreator, sc.creator) > 0 || overlap(subFolders, sc.folders) > 0 || startsWithAny(subCreator, sc.folders) {
 			c.Score += 20
-			c.Reasons = append(c.Reasons, "creator")
+			c.because(ReasonCreator, "creator")
 		}
 	}
 
 	subNumbers := nameNumbers(sub.Stem)
-	later := subNumbers.laterInSeries()
+	later, strongCodes := subNumbers.laterInSeries(), hasStrong(subCodes)
 	for i, c := range scores {
 		sc := &ix.scenes[i]
 		if differentCodes(subCodes, sc.codes) {
 			c.Score -= 40
-			c.Reasons = append(c.Reasons, "different code")
+			c.because(ReasonDifferentCode, "different code")
+		} else if strongCodes && !hasStrong(sc.codes) {
+			c.because(ReasonExtraCode, "code not in the video's name")
 		}
 		if agree, conflict := subNumbers.compare(sc.numbers); conflict != "" {
 			c.Score -= 40
-			c.Reasons = append(c.Reasons, "different "+conflict)
+			c.because(ReasonDifferentNumber, "different "+conflict)
 		} else if agree {
 			c.Score += 10
-			c.Reasons = append(c.Reasons, "same number")
+			c.because(ReasonNumber, "same number")
 		} else if later {
-			c.Reasons = append(c.Reasons, "number not in the video's name")
+			c.because(ReasonExtraNumber, "number not in the video's name")
 		}
-		if hasReason(*c, "code") && otherWords(subContent, subCodes, sc) {
-			c.Reasons = append(c.Reasons, "other words")
+		if c.Has(ReasonCode) && otherWords(subContent, subCodes, sc) {
+			c.because(ReasonOtherWords, "other words")
 		}
-		c.scoreRuntime(sub.Runtime, sc.Duration)
+		c.scoreRuntime(sub, sc.Duration)
 		if subDateOK && sc.dateOK {
 			c.scoreDate(subDateT, sc.date)
 		}
@@ -361,9 +381,9 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 
 	ranked := rank(scores)
 	if len(ranked) > 0 {
-		ranked[0].compareWords(sub.Stem, subContent)
+		ix.compareWords(&ranked[0], sub.Stem, subContent)
 		if byFolder != "" {
-			ranked[0].Reasons = append(ranked[0].Reasons, "named by its folder")
+			ranked[0].because(ReasonFolderName, "named by its folder")
 		}
 	}
 	verdict := decide(sub, ranked)
@@ -372,6 +392,42 @@ func (ix *Index) Match(sub Subtitle, maxCandidates int) Match {
 	}
 
 	return Match{Subtitle: given, Verdict: verdict, Candidates: ranked}
+}
+
+// lookUp scores the scenes with the subtitle's very name or one of its codes.
+func (ix *Index) lookUp(stem string, specific bool, codes map[string]strength, get func(int) *Candidate) {
+	// Looked up directly, not among the candidates below: a name may hold
+	// nothing that counts as a token. <stem>.<lang> is the same name.
+	base, _ := SplitLang(stem)
+	keys := map[string]bool{stemKey(stem): true, stemKey(base): true}
+	for _, key := range sortedKeys(keys) {
+		for _, i := range ix.byStem[key] {
+			c := get(i)
+			c.Score += 100
+			if specific {
+				c.because(ReasonFilename, "filename match")
+			} else {
+				c.because(ReasonShortName, "same short name")
+			}
+		}
+	}
+
+	// Sorted, so reasons read the same on every run. Several shared codes are
+	// still one identification and score once.
+	for _, code := range sortedKeys(codes) {
+		for _, i := range ix.byCode[code] {
+			c := get(i)
+			if max(codes[code], ix.scenes[i].codes[code]) != strongCode {
+				c.Score += 20
+				c.because(ReasonPossibleCode, "possible code "+code)
+				continue
+			}
+			if !c.Has(ReasonCode) {
+				c.Score += 60
+			}
+			c.because(ReasonCode, "code "+code)
+		}
+	}
 }
 
 // rank puts the best candidate first.
@@ -403,14 +459,14 @@ func rank(scores map[int]*Candidate) []Candidate {
 // Lesson" is not "Emma's First Lesson".
 func sideBySide(stem string, content map[string]bool, s *SceneRef) (sub, scene []string) {
 	name := s.Title
-	if F1(content, s.stemContent) > F1(content, s.titleContent) {
+	if f1(content, s.stemContent) > f1(content, s.titleContent) {
 		name = s.Stem
 	}
 	sub, scene = wordsAndNumbers(stem), wordsAndNumbers(name)
 	given := listSet(sub)
 	shared := map[string]bool{}
 	for _, who := range s.names {
-		if Overlap(who, given) == len(who) {
+		if overlap(who, given) == len(who) {
 			maps.Copy(shared, who)
 		}
 	}
@@ -418,27 +474,40 @@ func sideBySide(stem string, content map[string]bool, s *SceneRef) (sub, scene [
 	return slices.DeleteFunc(sub, known), slices.DeleteFunc(scene, known)
 }
 
-func (c *Candidate) compareWords(stem string, content map[string]bool) {
+// compareWords looks at the winner's words more closely than a similarity can.
+func (ix *Index) compareWords(c *Candidate, stem string, content map[string]bool) {
 	rest, _ := withoutNames(content, c.Scene.names)
-	c.swapped = swappedWord(sideBySide(stem, rest, &c.Scene))
+	sub, scene := sideBySide(stem, rest, &c.Scene)
+	if swappedWord(sub, scene) {
+		c.because(ReasonOtherWord, "another word in one place")
+	}
+	filler := func(w string) bool { return fillers[w] }
+	same := slices.Equal(slices.DeleteFunc(sub, filler), slices.DeleteFunc(scene, filler))
+	if c.NameSim > 0 && !same && ix.commonWords(c, rest) {
+		c.because(ReasonCommonWords, "common words only")
+	}
 }
 
-func (c *Candidate) scoreRuntime(sub, scene time.Duration) {
+func (c *Candidate) scoreRuntime(s Subtitle, scene time.Duration) {
+	sub := s.length()
 	if sub <= 0 || scene <= 0 {
 		return
 	}
 	fit, delta := RuntimeFit(sub, scene)
+	if s.VideoLength > 0 {
+		fit = lengthFit(sub, scene)
+	}
 	c.Delta, c.fit = delta, fit
 	if fit > 0 {
 		c.Score += 45 * fit
-		c.Reasons = append(c.Reasons, "runtime "+signedSeconds(delta))
+		c.because(ReasonRuntime, "runtime "+signedSeconds(delta))
 	} else {
 		// Transcripts often stop long before the video does. That
 		// says little; running past the end says a lot.
-		if c.endsEarly = delta > 0 && sub >= scene/2; !c.endsEarly {
+		if c.endsEarly = s.VideoLength <= 0 && delta > 0 && sub >= scene/2; !c.endsEarly {
 			c.Score -= 30
 		}
-		c.Reasons = append(c.Reasons, "runtime mismatch "+signedSeconds(delta))
+		c.because(ReasonRuntimeMismatch, "runtime mismatch "+signedSeconds(delta))
 	}
 }
 
@@ -454,12 +523,12 @@ func (c *Candidate) scoreDate(sub, scene time.Time) {
 		// so a day or two of skew is tolerated rather than treated
 		// as evidence against the pairing.
 		c.Score += 25
-		c.Reasons = append(c.Reasons, "date "+sub.Format("2006-01-02"))
+		c.because(ReasonDate, "date "+sub.Format("2006-01-02"))
 	} else {
 		// Enough to outrank a runtime coincidence (+45 max) but not
 		// a code or exact-filename hard ID (+60/+100).
 		c.Score -= 40
-		c.Reasons = append(c.Reasons, "date mismatch "+sub.Format("2006-01-02")+" vs "+scene.Format("2006-01-02"))
+		c.because(ReasonDateMismatch, "date mismatch "+sub.Format("2006-01-02")+" vs "+scene.Format("2006-01-02"))
 	}
 }
 
@@ -469,12 +538,7 @@ func specificName(stem string, tokens map[string]bool) bool {
 	if len(tokens) >= 2 || utf8.RuneCountInString(squash(stem)) >= 12 {
 		return true
 	}
-	for _, st := range findCodes(stem) {
-		if st == strongCode {
-			return true
-		}
-	}
-	return false
+	return hasStrong(findCodes(stem))
 }
 
 // withoutNames takes the words of the scene's own studio and performers out of
@@ -484,7 +548,7 @@ func specificName(stem string, tokens map[string]bool) bool {
 func withoutNames(content map[string]bool, names []map[string]bool) (rest map[string]bool, named bool) {
 	rest = content
 	for _, who := range names {
-		if Overlap(who, content) < len(who) {
+		if overlap(who, content) < len(who) {
 			continue
 		}
 		named = named || len(who) > 1
@@ -543,11 +607,20 @@ func otherWords(sub map[string]bool, codes map[string]strength, sc *SceneRef) bo
 		if len(b) < 2 {
 			continue
 		}
-		if compared = true; F1(a, b) >= 0.2 {
+		if compared = true; f1(a, b) >= 0.2 {
 			return false
 		}
 	}
 	return compared
+}
+
+func hasStrong(codes map[string]strength) bool {
+	for _, st := range codes {
+		if st == strongCode {
+			return true
+		}
+	}
+	return false
 }
 
 // differentCodes reports that both sides carry a real code and share none.
@@ -594,7 +667,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	}
 	gap := top.Score - second
 
-	runtimeKnown := sub.Runtime > 0 && top.Scene.Duration > 0
+	runtimeKnown := sub.length() > 0 && top.Scene.Duration > 0
 	runtimeAgrees := runtimeKnown && top.fit >= fitAgrees
 	runtimeContradicts := runtimeKnown && top.fit == 0
 
@@ -602,29 +675,29 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	// unrelated videos share any given length. See docs/design.md.
 	// A code or an exact filename is identification on its own; otherwise the
 	// name has to genuinely agree.
-	hardID := hasReason(top, "code") || hasReason(top, "filename match")
-	shortName := hasReason(top, "same short name")
+	hardID := top.Has(ReasonCode, ReasonFilename)
+	shortName := top.Has(ReasonShortName)
 	identified := hardID || top.NameSim > 0.5 || shortName && runtimeAgrees
 
 	verdict := func() Verdict {
 		switch {
-		case gap < 15, hasReason(top, "different"):
+		case gap < 15, top.Has(ReasonDifferentCode, ReasonDifferentNumber):
 			return Ambiguous
 		case betterRival(top, ranked[1:], hardID, runtimeKnown && !runtimeAgrees):
 			return Ambiguous
-		case runtimeContradicts && hasReason(top, "filename match"):
+		case runtimeContradicts && top.Has(ReasonFilename):
 			// Named after this video, yet not made for this cut of it.
 			return Likely
 		case runtimeContradicts && top.endsEarly && (hardID || top.NameSim > 0.8):
 			return Likely
 		case runtimeContradicts:
 			return Ambiguous
-		case hasReason(top, "filename match"):
+		case top.Has(ReasonFilename):
 			return Confirmed
 		case !identified || top.Score < 45:
 			return Ambiguous
 		case runtimeKnown && !runtimeAgrees, !hardID && top.NameSim < 0.6, shortName && !runtimeAgrees,
-			!hardID && top.swapped && !hasReason(top, "date "):
+			!hardID && top.doubtfulName() && !top.Has(ReasonDate):
 			return Likely
 		case top.Score >= 90 && gap >= 20, runtimeAgrees && top.Score >= 60:
 			return Confirmed
@@ -635,8 +708,8 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	// A candidate that outright disagrees on date has an unresolved
 	// contradiction with the caller's own evidence, so it can be trusted
 	// enough to act on but never enough to skip review outright.
-	if verdict == Confirmed && (hasReason(top, "date mismatch") || hasReason(top, "named by") && !runtimeAgrees || hasReason(top, "other words") ||
-		hasReason(top, "number not in") && !hasReason(top, "filename match")) {
+	if verdict == Confirmed && (top.Has(ReasonDateMismatch, ReasonOtherWords) || top.Has(ReasonFolderName) && !runtimeAgrees ||
+		top.Has(ReasonExtraNumber) && !top.Has(ReasonFilename)) {
 		return Likely
 	}
 	return verdict
@@ -648,21 +721,17 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 // none, it may be the video itself.
 func betterRival(top Candidate, rivals []Candidate, hardID, noRuntime bool) bool {
 	for _, r := range rivals {
-		if !hardID && r.NameSim > top.NameSim && hasReason(r, "different") && !hasReason(top, "same number") {
+		if !hardID && r.NameSim > top.NameSim && r.Has(ReasonDifferentCode, ReasonDifferentNumber) && !top.Has(ReasonNumber) {
 			return true
 		}
-		if noRuntime && r.fit >= fitAgrees && r.NameSim > 0.8 && !hasReason(r, "different") {
+		if noRuntime && r.fit >= fitAgrees && r.NameSim > 0.8 && !r.Has(ReasonDifferentCode, ReasonDifferentNumber) {
 			return true
 		}
 	}
 	return false
 }
 
-func hasReason(c Candidate, want string) bool {
-	for _, r := range c.Reasons {
-		if strings.HasPrefix(r, want) {
-			return true
-		}
-	}
-	return false
+// doubtfulName reports a name that agrees by its measure only.
+func (c Candidate) doubtfulName() bool {
+	return c.Has(ReasonOtherWord, ReasonCommonWords) || c.Has(ReasonExtraCode) && c.NameSim < 0.9
 }

@@ -12,9 +12,9 @@ func TestMatch_VerdictIgnoresMaxCandidates(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		scene("1", "La novia celosa", "", mins(36, 46)),
 		scene("2", "La Novia Celosa", "", mins(36, 50)),
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 	for n := 1; n <= 3; n++ {
-		m := ix.Match(Subtitle{Stem: "La_novia_celosa_1", Runtime: mins(36, 36)}, n)
+		m := ix.Match(Subtitle{Stem: "La_novia_celosa_1", Runtime: mins(36, 36)}, MatchOptions{Candidates: n})
 		if m.Verdict != Ambiguous {
 			t.Errorf("maxCandidates=%d: verdict = %s, want AMBIGUOUS", n, m.Verdict)
 		}
@@ -28,14 +28,14 @@ func TestMatch_SameAnswerEveryRun(t *testing.T) {
 	noIDs := NewIndex([]SceneRef{
 		scene("", "Prom Night A", "", mins(10, 0)),
 		scene("", "Prom Night B", "", mins(10, 0)),
-	}, nil)
-	codes := NewIndex([]SceneRef{scene("1", "ABC-123 DEF-456", "", mins(10, 0))}, nil)
+	}, IndexOptions{})
+	codes := NewIndex([]SceneRef{scene("1", "ABC-123 DEF-456", "", mins(10, 0))}, IndexOptions{})
 	for i := 0; i < 100; i++ {
-		if got := noIDs.Match(Subtitle{Stem: "Prom Night"}, 5).Best().Scene.Stem; got != "Prom Night A" {
+		if got := noIDs.Match(Subtitle{Stem: "Prom Night"}, MatchOptions{}).Best().Scene.Stem; got != "Prom Night A" {
 			t.Fatalf("run %d: best = %q, want the first scene in the library", i, got)
 		}
-		best := codes.Match(Subtitle{Stem: "ABC-123 DEF-456 x"}, 5).Best()
-		if got := strings.Join(best.Reasons, "|"); !strings.HasPrefix(got, "code ABC-123|code DEF-456") {
+		best := codes.Match(Subtitle{Stem: "ABC-123 DEF-456 x"}, MatchOptions{}).Best()
+		if got := strings.Join(best.Explain(), "|"); !strings.HasPrefix(got, "code ABC-123|code DEF-456") {
 			t.Fatalf("run %d: reasons = %q", i, got)
 		}
 	}
@@ -54,7 +54,7 @@ var notActedOn = []Verdict{Ambiguous, Unmatched}
 func runVerdictCases(t *testing.T, cases []verdictCase) {
 	t.Helper()
 	for _, tc := range cases {
-		m := NewIndex(tc.scenes, testVocab()).Match(tc.sub, 5)
+		m := NewIndex(tc.scenes, IndexOptions{Vocab: testVocab()}).Match(tc.sub, MatchOptions{})
 		if !slices.Contains(tc.want, m.Verdict) {
 			t.Errorf("%s: verdict = %s, want one of %v (candidates %+v)", tc.name, m.Verdict, tc.want, m.Candidates)
 		}
@@ -84,9 +84,9 @@ func TestMatch_FilenameMatchIsStrict(t *testing.T) {
 }
 
 func TestMatch_UnreadableDateFallsBackToStem(t *testing.T) {
-	ix := NewIndex([]SceneRef{{ID: "1", Stem: "x", Title: "Quiet Harbor", Date: "2023-05-23"}}, nil)
-	m := ix.Match(Subtitle{Stem: "2023-05-23 Quiet Harbor", Date: "23/05/2023"}, 5)
-	if !hasReason(*m.Best(), "date 2023-05-23") {
+	ix := NewIndex([]SceneRef{{ID: "1", Stem: "x", Title: "Quiet Harbor", Date: "2023-05-23"}}, IndexOptions{})
+	m := ix.Match(Subtitle{Stem: "2023-05-23 Quiet Harbor", Date: "23/05/2023"}, MatchOptions{})
+	if !m.Best().Has(ReasonDate) {
 		t.Errorf("reasons = %v, want the date from the stem", m.Best().Reasons)
 	}
 }

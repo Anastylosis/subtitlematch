@@ -39,7 +39,7 @@ func TestTokens(t *testing.T) {
 		"Quiet Harbor.pt-BR.forced":                 "harbor quiet",
 		"":                                          "",
 	} {
-		if got := strings.Join(sortedKeys(Tokens(in)), " "); got != want {
+		if got := strings.Join(Tokens(in), " "); got != want {
 			t.Errorf("Tokens(%q) = %q, want %q", in, got, want)
 		}
 	}
@@ -69,13 +69,19 @@ func TestCodes_Shapes(t *testing.T) {
 		"Clip (transcribed on 25-Jul-2024)": "",
 		"25-Jul-2024 clip":                  "",
 		"Diary 2023-05-23":                  "",
+		"010123-001":                        "010123-001",
+		"Studio 010123_01 1080p":            "010123_01",
+		"010123-001-en":                     "010123-001",
+		"clip 991323-001":                   "",
+		"IMG_20230101-123456":               "",
+		"Diary 01-01-23":                    "",
 	} {
-		if got := strings.Join(sortedKeys(Codes(in)), " "); got != want {
+		if got := strings.Join(Codes(in), " "); got != want {
 			t.Errorf("Codes(%q) = %q, want %q", in, got, want)
 		}
 	}
 	for in, want := range map[string]strength{
-		"QZX-123": strongCode, "QZX 123": strongCode, "qzx-123": strongCode,
+		"QZX-123": strongCode, "010123-001": strongCode, "QZX 123": strongCode, "qzx-123": strongCode,
 		"Quiet-harbor-120": weakCode, "PAPER_HARBOR_120": weakCode, "SUMMER-2024": weakCode, "qzx123": weakCode,
 	} {
 		for code, got := range findCodes(in) {
@@ -116,7 +122,7 @@ func TestSplitLang(t *testing.T) {
 func TestVocab_SameSpellingAsTokens(t *testing.T) {
 	v := NewVocab([]string{"Stephanie Example", "Quinn Marks", "Zoë Señora"})
 	for _, name := range []string{"stephanieexample", "QuinnMarks", "zoesenora"} {
-		if _, creator := v.Split(Tokens(name)); len(creator) != 1 {
+		if _, creator := v.split(tokensOf(stripTail(name))); len(creator) != 1 {
 			t.Errorf("%q is not recognised as a creator", name)
 		}
 	}
@@ -127,8 +133,8 @@ func FuzzMatch(f *testing.F) {
 		f.Add(s, s)
 	}
 	f.Fuzz(func(t *testing.T, a, b string) {
-		ix := NewIndex([]SceneRef{{ID: "1", Stem: a, Title: b}, {ID: "2", Stem: b}}, NewVocab([]string{a, b}))
-		one, two := ix.Match(Subtitle{Stem: a, Date: b}, 5), ix.Match(Subtitle{Stem: a, Date: b}, 1)
+		ix := NewIndex([]SceneRef{{ID: "1", Stem: a, Title: b}, {ID: "2", Stem: b}}, IndexOptions{Vocab: NewVocab([]string{a, b})})
+		one, two := ix.Match(Subtitle{Stem: a, Date: b}, MatchOptions{}), ix.Match(Subtitle{Stem: a, Date: b}, MatchOptions{Candidates: 1})
 		if one.Verdict != two.Verdict {
 			t.Errorf("%s with five candidates, %s with one", one.Verdict, two.Verdict)
 		}
@@ -139,8 +145,8 @@ func FuzzSubtitleText(f *testing.F) {
 	f.Add([]byte("1\n00:00:01,000 --> 00:00:04,000\nHi\n"))
 	f.Add([]byte("\xff\xfe1\x00"))
 	f.Fuzz(func(t *testing.T, data []byte) {
-		a, okA := Runtime(strings.NewReader(string(data)))
-		if b, okB := Runtime(strings.NewReader(string(data))); a != b || okA != okB || a < 0 {
+		a, errA := Runtime(strings.NewReader(string(data)))
+		if b, errB := Runtime(strings.NewReader(string(data))); a != b || (errA == nil) != (errB == nil) || a < 0 {
 			t.Errorf("Runtime = %v and %v", a, b)
 		}
 		la, _, _ := DetectLanguage(strings.NewReader(string(data)))
@@ -155,7 +161,7 @@ func TestMatch_HostileNamesStayCheap(t *testing.T) {
 	for _, unit := range []string{".en", "(1)", "(transcribed", "QZX-123 ", "part 1 ", "a", "夏", "_C3_A9", "-hwAFtAGB"} {
 		s := "x" + strings.Repeat(unit, 1<<18/len(unit))
 		start := time.Now()
-		NewIndex([]SceneRef{{Stem: s}}, testVocab()).Match(Subtitle{Stem: s}, 5)
+		NewIndex([]SceneRef{{Stem: s}}, IndexOptions{Vocab: testVocab()}).Match(Subtitle{Stem: s}, MatchOptions{})
 		if took := time.Since(start); took > 3*time.Second {
 			t.Errorf("a 256 KB name of %q took %v", unit, took)
 		}

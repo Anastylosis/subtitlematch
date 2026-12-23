@@ -1,6 +1,7 @@
 package subtitlematch
 
 import (
+	"maps"
 	"slices"
 	"strings"
 )
@@ -13,11 +14,10 @@ var fillers = wordSet(`full video movie film clip scene official original uncut
 // a different one: "Quiet Harbor Morning" and "Quiet Harbor Evening". Words that
 // are only added or left out are fine, and so are two spellings of one name.
 func swappedWord(a, b []string) bool {
-	inA, inB := listSet(a), listSet(b)
-	extra := func(words []string, other map[string]bool) (word, number string) {
+	extra := func(words []string, moved map[string]bool) (word, number string) {
 		for _, w := range words {
 			switch {
-			case other[w] || fillers[w] || isHandle(w):
+			case moved[w] || fillers[w] || isHandle(w):
 			case strings.HasSuffix(w, "#"):
 				number += w
 			default:
@@ -26,20 +26,31 @@ func swappedWord(a, b []string) bool {
 		}
 		return word, number
 	}
-	differ := func(a, b []string) bool {
-		wordA, numberA := extra(a, inB)
-		wordB, numberB := extra(b, inA)
+	pairs := align(a, b)
+	restA, restB := map[string]bool{}, map[string]bool{}
+	between(pairs, a, b, func(a, b []string) bool {
+		maps.Copy(restA, listSet(a))
+		maps.Copy(restB, listSet(b))
+		return false
+	})
+	return between(pairs, a, b, func(a, b []string) bool {
+		wordA, numberA := extra(a, restB)
+		wordB, numberB := extra(b, restA)
 		return wordA != "" && wordB != "" && !alike(wordA, wordB) ||
 			numberA != "" && numberB != ""
-	}
+	})
+}
+
+// between calls f with what stands between the pairs of align, until f is true.
+func between(pairs [][2]int, a, b []string, f func(a, b []string) bool) bool {
 	i, j := 0, 0
-	for _, pair := range align(a, b) {
-		if differ(a[i:pair[0]], b[j:pair[1]]) {
+	for _, p := range pairs {
+		if f(a[i:p[0]], b[j:p[1]]) {
 			return true
 		}
-		i, j = pair[0]+1, pair[1]+1
+		i, j = p[0]+1, p[1]+1
 	}
-	return differ(a[i:], b[j:])
+	return f(a[i:], b[j:])
 }
 
 // align pairs up the longest run of words both lists have in the same order.

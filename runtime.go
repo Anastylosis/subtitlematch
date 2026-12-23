@@ -3,6 +3,8 @@ package subtitlematch
 import (
 	"bufio"
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strconv"
@@ -18,15 +20,18 @@ var (
 	timingLineRe = regexp.MustCompile(`-->|^\s*Dialogue:|^\s*\d{1,3}:\d{2}:\d{2}[,.]\d{1,3},\d{1,3}:\d{2}:`)
 )
 
+// ErrNoCues means a file without any cue time.
+var ErrNoCues = errors.New("subtitlematch: no cue times")
+
 // Runtime returns the timestamp of the last cue — an approximation of the
 // video's length, and the signal that makes matching trustworthy (see
 // docs/design.md).
 //
 // The whole stream is scanned, not just the tail: cues are not always stored
 // chronologically and a trailing credit line can carry an earlier timestamp.
-// Returns ok=false when nothing parsable is found or the stream cannot be read
-// to its end: a cut-off runtime could agree with the wrong, shorter video.
-func Runtime(r io.Reader) (d time.Duration, ok bool) {
+// The error is ErrNoCues when nothing parsable is found, or the one that stopped
+// the reading: a cut-off runtime could agree with the wrong, shorter video.
+func Runtime(r io.Reader) (time.Duration, error) {
 	sc := bufio.NewScanner(decodeText(r))
 	// Subtitle lines are short, but a malformed file can hold a very long one.
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -44,10 +49,13 @@ func Runtime(r io.Reader) (d time.Duration, ok bool) {
 			}
 		}
 	}
-	if sc.Err() != nil || latest == 0 {
-		return 0, false
+	if err := sc.Err(); err != nil {
+		return 0, fmt.Errorf("subtitlematch: reading cues: %w", err)
 	}
-	return latest, true
+	if latest == 0 {
+		return 0, ErrNoCues
+	}
+	return latest, nil
 }
 
 // scanLines ends a line at \n or \r: some old files have only the latter.
@@ -117,6 +125,19 @@ func RuntimeFit(subRuntime, sceneDur time.Duration) (score float64, delta time.D
 		return 0.25, delta
 	default:
 		return 0, delta
+	}
+}
+
+// lengthFit compares the lengths of two videos. Cuts of one video differ by an
+// intro or credits, in either direction.
+func lengthFit(a, b time.Duration) float64 {
+	switch delta := (a - b).Abs(); {
+	case delta <= window(b, 20*time.Second, 0.05):
+		return 1
+	case delta <= window(b, 60*time.Second, 0.10):
+		return 0.25
+	default:
+		return 0
 	}
 }
 

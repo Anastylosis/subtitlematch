@@ -22,6 +22,8 @@ func TestSwappedWord(t *testing.T) {
 		{"夏の の海 海辺", "夏の の海 海岸", true},
 		{"someoneunknown7 quiet harbor", "river stone quiet harbor", false},
 		{"quiet harbor 5# boats", "quiet harbor 6# boats", true},
+		{"kitchen lantern kitchen", "kitchen lantern harbor", true},
+		{"harbor lantern quiet", "quiet lantern harbor", false},
 		{"", "quiet harbor", false},
 	} {
 		if got := swappedWord(strings.Fields(tc.a), strings.Fields(tc.b)); got != tc.want {
@@ -80,7 +82,7 @@ func TestMatch_NamedByItsFolder(t *testing.T) {
 		{"folder that says little", film, sub("English", 95, dir, "Season 1"), notActedOn, ""},
 		{"a name of its own", film, sub("Paper Boats", 95, dir), notActedOn, ""},
 	})
-	m := NewIndex(film, nil).Match(sub("English", 95, dir), 5)
+	m := NewIndex(film, IndexOptions{}).Match(sub("English", 95, dir), MatchOptions{})
 	if m.Subtitle.Stem != "English" {
 		t.Errorf("the answer has stem %q, want the one given", m.Subtitle.Stem)
 	}

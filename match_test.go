@@ -1,6 +1,7 @@
 package subtitlematch
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -36,8 +37,8 @@ func TestCodes(t *testing.T) {
 		{"example.com@13qzx00367hhb", "QZX-367"},
 	} {
 		got := Codes(tc.in)
-		if !got[tc.want] {
-			t.Errorf("Codes(%q) = %v, want it to contain %q", tc.in, keys(got), tc.want)
+		if !slices.Contains(got, tc.want) {
+			t.Errorf("Codes(%q) = %v, want it to contain %q", tc.in, got, tc.want)
 		}
 	}
 }
@@ -53,12 +54,12 @@ func keys(m map[string]bool) []string {
 // "stepMommy" must fold to "mommy" -> "mom". Missing this caused two real
 // matches to be reported as unmatched.
 func TestTokens_FoldsStepPrefix(t *testing.T) {
-	a := Tokens("RiverStoneXXX_Mommy-and-Son-Nesting-Season")
-	b := Tokens("2023-05-23_River.Stone-stepMommy.and.stepSon.Nesting.Season_1080p")
+	a := tokensOf("RiverStoneXXX_Mommy-and-Son-Nesting-Season")
+	b := tokensOf("2023-05-23_River.Stone-stepMommy.and.stepSon.Nesting.Season_1080p")
 	if !a["mom"] || !b["mom"] {
 		t.Fatalf("step prefix not folded: a=%v b=%v", keys(a), keys(b))
 	}
-	if sim := F1(a, b); sim < 0.6 {
+	if sim := f1(a, b); sim < 0.6 {
 		t.Errorf("similarity = %.2f, want >= 0.60 (a=%v b=%v)", sim, keys(a), keys(b))
 	}
 }
@@ -72,11 +73,11 @@ func TestMatch_BreedingSeason(t *testing.T) {
 			"", mins(31, 51), "Quinn Marsh"),
 		scene("73662", "Quinn Marsh - Mommy & Son Storm Nesting (x265)",
 			"", mins(20, 59), "Quinn Marsh"),
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 	m := ix.Match(Subtitle{
 		Stem:    "RiverStoneXXX_Mommy-and-Son-Nesting-Season+(transcribed+on+25-Jul-2024+00-23-01)",
 		Runtime: mins(23, 45),
-	}, 5)
+	}, MatchOptions{})
 
 	best := m.Best()
 	if best == nil || best.Scene.ID != "54548" {
@@ -94,11 +95,11 @@ func TestMatch_RuntimeSeparatesIdenticalTitles(t *testing.T) {
 			"Nurse River Soothes The Aching Patient", mins(10, 54), "River Stone"),
 		scene("75175", "2022-10-13_River.Stone-Nurse.River.Soothes.The.Aching.Patient_1080p_1",
 			"Nurse River Soothes The Aching Patient", mins(33, 49), "River Stone"),
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 	m := ix.Match(Subtitle{
 		Stem:    "Nurse+River+Soothes+the+Aching+Patient+WM+(transcribed+on+24-Jul-2024+20-55-00)",
 		Runtime: mins(10, 52),
-	}, 5)
+	}, MatchOptions{})
 	if b := m.Best(); b == nil || b.Scene.ID != "55739" {
 		t.Fatalf("best = %+v, want 55739", b)
 	}
@@ -112,11 +113,11 @@ func TestMatch_DogPetSitterRename(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		scene("76466", "The-Reluctant-Pet-Sitter-Part-1", "", mins(11, 40)),
 		scene("6278", "Emmas Secret Life in The Dog Sitter", "", mins(14, 54)),
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 	m := ix.Match(Subtitle{
 		Stem:    "thehousenextdoor2024 - The Reluctant Dog Sitter Part 1 - Compressed",
 		Runtime: mins(11, 38),
-	}, 5)
+	}, MatchOptions{})
 	if b := m.Best(); b == nil || b.Scene.ID != "76466" {
 		t.Fatalf("best = %+v, want 76466", b)
 	}
@@ -128,8 +129,8 @@ func TestMatch_JAVCode(t *testing.T) {
 		scene("60771", "2024-06-20_Hana.Example_Quinn.Marsh-QZX-590_1080p",
 			"QZX-590", mins(132, 1), "Hana Example"),
 		scene("99999", "some other clip", "Unrelated", mins(20, 0)),
-	}, testVocab())
-	m := ix.Match(Subtitle{Stem: "QZX-590-en"}, 5)
+	}, IndexOptions{Vocab: testVocab()})
+	m := ix.Match(Subtitle{Stem: "QZX-590-en"}, MatchOptions{})
 	if b := m.Best(); b == nil || b.Scene.ID != "60771" {
 		t.Fatalf("best = %+v, want 60771", b)
 	}
@@ -140,8 +141,8 @@ func TestMatch_TrueTieIsAmbiguous(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		scene("52322", "La novia celosa", "", mins(36, 46)),
 		scene("69705", "La Novia Celosa", "", mins(36, 50)),
-	}, testVocab())
-	m := ix.Match(Subtitle{Stem: "La_novia_celosa_1", Runtime: mins(36, 36)}, 5)
+	}, IndexOptions{Vocab: testVocab()})
+	m := ix.Match(Subtitle{Stem: "La_novia_celosa_1", Runtime: mins(36, 36)}, MatchOptions{})
 	if m.Verdict != Ambiguous {
 		t.Errorf("verdict = %s, want AMBIGUOUS (candidates %+v)", m.Verdict, m.Candidates)
 	}
@@ -151,11 +152,11 @@ func TestMatch_TrueTieIsAmbiguous(t *testing.T) {
 func TestMatch_Unmatched(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		scene("1", "completely different content", "Nothing Alike", mins(9, 0)),
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 	m := ix.Match(Subtitle{
 		Stem:    "thehousenextdoor1 - Your Sinful Aunt Bringing Out Mommys Secret Side",
 		Runtime: mins(18, 3),
-	}, 5)
+	}, MatchOptions{})
 	if m.Verdict != Unmatched && m.Verdict != Ambiguous {
 		t.Errorf("verdict = %s, want UNMATCHED/AMBIGUOUS", m.Verdict)
 	}
@@ -169,8 +170,8 @@ func TestMatch_Unmatched(t *testing.T) {
 func TestMatch_SubtitleClearlyLongerThanVideoIsRejected(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		scene("77855", "Wren Ashby - Mommy Has a Little Obsession", "", mins(20, 0)),
-	}, testVocab())
-	m := ix.Match(Subtitle{Stem: "Mommy Has a Little Obsession", Runtime: mins(30, 0)}, 5)
+	}, IndexOptions{Vocab: testVocab()})
+	m := ix.Match(Subtitle{Stem: "Mommy Has a Little Obsession", Runtime: mins(30, 0)}, MatchOptions{})
 	if m.Verdict == Confirmed || m.Verdict == Likely {
 		t.Errorf("verdict = %s for a subtitle 10min longer than the video; want AMBIGUOUS/UNMATCHED", m.Verdict)
 	}
@@ -181,11 +182,11 @@ func TestMatch_SmallOverrunIsTolerated(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		scene("1", "2021-06-18_Sable.Vance-Look.into.My.Eyes_1080p",
 			"Look into My Eyes", mins(24, 59), "Sable Vance"),
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 	m := ix.Match(Subtitle{
 		Stem:    "2021-06-18_Sable.Vance-Look.into.My.Eyes_1080p",
 		Runtime: mins(25, 6),
-	}, 5)
+	}, MatchOptions{})
 	if m.Verdict != Confirmed {
 		t.Errorf("verdict = %s, want CONFIRMED (a 7s overrun is within tolerance)", m.Verdict)
 	}
@@ -196,11 +197,11 @@ func TestMatch_ExactFilename(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		scene("70051", "2021-06-18_Sable.Vance-Look.into.My.Eyes_1080p",
 			"Look into My Eyes", mins(11, 50), "Sable Vance"),
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 	m := ix.Match(Subtitle{
 		Stem:    "2021-06-18_Sable.Vance-Look.into.My.Eyes_1080p",
 		Runtime: mins(11, 49),
-	}, 5)
+	}, MatchOptions{})
 	if m.Verdict != Confirmed {
 		t.Errorf("verdict = %s, want CONFIRMED", m.Verdict)
 	}
@@ -218,9 +219,9 @@ func TestMatch_TitleOnlyLibrary(t *testing.T) {
 			Path: "/data/x/13qzx00367hhb.mp4", Duration: mins(11, 40)},
 		{ID: "2", Stem: "1080p", Title: "Something Else Entirely",
 			Path: "/data/x/1080p.wmv", Duration: mins(11, 38)},
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 
-	m := ix.Match(Subtitle{Stem: "The Reluctant Pet Sitter", Runtime: mins(11, 38)}, 5)
+	m := ix.Match(Subtitle{Stem: "The Reluctant Pet Sitter", Runtime: mins(11, 38)}, MatchOptions{})
 	best := m.Best()
 	if best == nil || best.Scene.ID != "1" {
 		t.Fatalf("best = %+v, want scene 1 matched on its title", best)
@@ -237,9 +238,9 @@ func TestMatch_FilenameOnlyLibrary(t *testing.T) {
 			Path: "/data/x/a.mp4", Duration: mins(11, 40)},
 		{ID: "2", Stem: "2023-05-23_Some.Performer-Something.Else.Entirely_1080p", Title: "",
 			Path: "/data/x/b.mp4", Duration: mins(11, 38)},
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 
-	m := ix.Match(Subtitle{Stem: "The Reluctant Pet Sitter", Runtime: mins(11, 38)}, 5)
+	m := ix.Match(Subtitle{Stem: "The Reluctant Pet Sitter", Runtime: mins(11, 38)}, MatchOptions{})
 	best := m.Best()
 	if best == nil || best.Scene.ID != "1" {
 		t.Fatalf("best = %+v, want scene 1 matched on its filename", best)
@@ -251,9 +252,9 @@ func TestMatch_JunkFilenameDoesNotDiluteGoodTitle(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		{ID: "1", Stem: "video_2023_final_v2_reencoded_x265_aac_2ch",
 			Title: "Look into My Eyes", Path: "/data/x/a.mp4", Duration: mins(11, 50)},
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 
-	m := ix.Match(Subtitle{Stem: "Look into My Eyes", Runtime: mins(11, 49)}, 5)
+	m := ix.Match(Subtitle{Stem: "Look into My Eyes", Runtime: mins(11, 49)}, MatchOptions{})
 	best := m.Best()
 	if best == nil {
 		t.Fatal("no candidate found")
@@ -276,14 +277,14 @@ func TestMatch_FolderNamesGiveCreatorHint(t *testing.T) {
 		{ID: "2", Stem: "clip_b", Title: "Prom Night", Path: "/data/b/clip_b.mp4",
 			Duration: mins(10, 0), Performers: []string{"Quinn Marsh"}},
 	}
-	ix := NewIndex(scenes, testVocab())
+	ix := NewIndex(scenes, IndexOptions{Vocab: testVocab()})
 
 	// Identical title and runtime: only the folder can separate them.
 	m := ix.Match(Subtitle{
 		Stem:    "Prom Night",
 		Runtime: mins(9, 58),
 		Dirs:    []string{"Quinn Marsh", "Subs"},
-	}, 5)
+	}, MatchOptions{})
 
 	best := m.Best()
 	if best == nil {
@@ -300,13 +301,13 @@ func TestMatch_FolderNamesAreNotTitleEvidence(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		{ID: "1", Stem: "x", Title: "Subs Downloads Complete", Path: "/data/a/x.mp4",
 			Duration: mins(10, 0)},
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 
 	m := ix.Match(Subtitle{
 		Stem:    "Totally Different Name",
 		Runtime: mins(9, 58),
 		Dirs:    []string{"Subs", "Downloads", "Complete"},
-	}, 5)
+	}, MatchOptions{})
 	if b := m.Best(); b != nil && b.NameSim > 0 {
 		t.Errorf("folder words leaked into title similarity: %.2f (%v)", b.NameSim, b.Reasons)
 	}
@@ -318,7 +319,7 @@ func TestMatch_FolderNamesAreNotTitleEvidence(t *testing.T) {
 func dateReason(t *testing.T, c *Candidate) string {
 	t.Helper()
 	var found string
-	for _, r := range c.Reasons {
+	for _, r := range c.Explain() {
 		if strings.HasPrefix(r, "date") {
 			if found != "" {
 				t.Fatalf("more than one date reason: %q and %q", found, r)
@@ -337,12 +338,12 @@ func TestMatch_DateSignal(t *testing.T) {
 	newIndex := func(sceneDate string) *Index {
 		s := scene("1", "some-stem", "Some Unique Title Words", mins(20, 0))
 		s.Date = sceneDate
-		return NewIndex([]SceneRef{s}, testVocab())
+		return NewIndex([]SceneRef{s}, IndexOptions{Vocab: testVocab()})
 	}
 
 	// Baseline: no date evidence on either side.
 	base := newIndex("")
-	baseBest := base.Match(Subtitle{Stem: "Some Unique Title Words", Runtime: mins(20, 0)}, 5).Best()
+	baseBest := base.Match(Subtitle{Stem: "Some Unique Title Words", Runtime: mins(20, 0)}, MatchOptions{}).Best()
 	if baseBest == nil {
 		t.Fatal("no baseline candidate")
 	}
@@ -372,7 +373,7 @@ func TestMatch_DateSignal(t *testing.T) {
 				Stem:    "Some Unique Title Words",
 				Runtime: mins(20, 0),
 				Date:    tc.subDate,
-			}, 5)
+			}, MatchOptions{})
 			best := m.Best()
 			if best == nil {
 				t.Fatal("no candidate")
@@ -396,13 +397,13 @@ func TestMatch_DateSeparatesTiedCandidates(t *testing.T) {
 			Path: "/data/x/1.mp4", Duration: mins(20, 0), Date: "2024-03-10"},
 		{ID: "2", Stem: "scene-file-002", Title: "Two Sisters Share The Prize",
 			Path: "/data/x/2.mp4", Duration: mins(20, 2), Date: "2024-06-01"},
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 
 	m := ix.Match(Subtitle{
 		Stem:    "Two Sisters Share The Prize",
 		Runtime: mins(20, 1),
 		Date:    "2024-03-10",
-	}, 5)
+	}, MatchOptions{})
 
 	best := m.Best()
 	if best == nil || best.Scene.ID != "1" {
@@ -426,22 +427,22 @@ func TestMatch_DateMismatchCapsAtLikely(t *testing.T) {
 	ix := NewIndex([]SceneRef{
 		{ID: "1", Stem: "exact-match-stem", Title: "Some Title",
 			Path: "/data/x/1.mp4", Duration: mins(15, 0), Date: "2024-01-01"},
-	}, testVocab())
+	}, IndexOptions{Vocab: testVocab()})
 
 	m := ix.Match(Subtitle{
 		Stem:    "exact-match-stem",
 		Runtime: mins(15, 1),
 		Date:    "2025-01-01",
-	}, 5)
+	}, MatchOptions{})
 
 	best := m.Best()
 	if best == nil {
 		t.Fatal("no candidate")
 	}
-	if !hasReason(*best, "date mismatch") {
+	if !best.Has(ReasonDateMismatch) {
 		t.Fatalf("reasons = %v, want a date mismatch", best.Reasons)
 	}
-	if !hasReason(*best, "filename match") {
+	if !best.Has(ReasonFilename) {
 		t.Fatalf("reasons = %v, want the exact filename match that would otherwise confirm", best.Reasons)
 	}
 	if m.Verdict != Likely {

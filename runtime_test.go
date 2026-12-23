@@ -24,9 +24,9 @@ Hello.
 01:41:47,100 --> 01:41:48,980
 Goodbye.
 `
-	got, ok := Runtime(strings.NewReader(srt))
-	if !ok {
-		t.Fatal("Runtime returned ok=false")
+	got, err := Runtime(strings.NewReader(srt))
+	if err != nil {
+		t.Fatal(err)
 	}
 	if want := time.Hour + mins(41, 48) + 980*time.Millisecond; got != want {
 		t.Errorf("Runtime = %v, want %v", got, want)
@@ -43,15 +43,15 @@ later
 00:00:06,000 --> 00:00:07,000
 credits
 `
-	got, ok := Runtime(strings.NewReader(srt))
-	if !ok || got != mins(20, 1) {
-		t.Errorf("Runtime = (%v, %v), want (20m1s, true)", got, ok)
+	got, err := Runtime(strings.NewReader(srt))
+	if err != nil || got != mins(20, 1) {
+		t.Errorf("Runtime = (%v, %v), want 20m1s", got, err)
 	}
 }
 
 func TestRuntime_NoTimestamps(t *testing.T) {
-	if _, ok := Runtime(strings.NewReader("not a subtitle")); ok {
-		t.Error("expected ok=false for a file with no cues")
+	if _, err := Runtime(strings.NewReader("not a subtitle")); !errors.Is(err, ErrNoCues) {
+		t.Errorf("no cues: %v", err)
 	}
 }
 
@@ -89,8 +89,8 @@ func TestRuntime_Formats(t *testing.T) {
 		{"utf-16 le", encodeUTF16(binary.LittleEndian, srt), mins(10, 4)},
 		{"utf-16 be", encodeUTF16(binary.BigEndian, srt), mins(10, 4)},
 	} {
-		if got, ok := Runtime(strings.NewReader(tc.text)); !ok || got != tc.want {
-			t.Errorf("%s: Runtime = (%v, %v), want %v", tc.name, got, ok, tc.want)
+		if got, err := Runtime(strings.NewReader(tc.text)); err != nil || got != tc.want {
+			t.Errorf("%s: Runtime = (%v, %v), want %v", tc.name, got, err, tc.want)
 		}
 	}
 }
@@ -98,12 +98,12 @@ func TestRuntime_Formats(t *testing.T) {
 func TestRuntime_UnreadableStreamIsUnknown(t *testing.T) {
 	head := "1\n00:00:01,000 --> 00:00:04,000\nHi\n"
 	broken := io.MultiReader(strings.NewReader(head), iotest.ErrReader(errors.New("gone")))
-	if d, ok := Runtime(broken); ok {
-		t.Errorf("read error: Runtime = %v, want ok=false", d)
+	if d, err := Runtime(broken); err == nil {
+		t.Errorf("read error: Runtime = %v, want an error", d)
 	}
 	long := head + strings.Repeat("y", 5<<20) + "\n01:30:00,000 --> 01:30:04,000\nBye\n"
-	if d, ok := Runtime(strings.NewReader(long)); ok {
-		t.Errorf("over-long line: Runtime = %v, want ok=false", d)
+	if d, err := Runtime(strings.NewReader(long)); err == nil {
+		t.Errorf("over-long line: Runtime = %v, want an error", d)
 	}
 }
 
@@ -117,8 +117,8 @@ func encodeUTF16(order binary.AppendByteOrder, s string) string {
 
 func TestRuntime_OldLineEndings(t *testing.T) {
 	in := "1\r00:00:01,000 --> 00:00:04,000\rHi\r\r2\r00:10:01,000 --> 00:10:04,000\rBye\r"
-	if d, ok := Runtime(strings.NewReader(in)); !ok || d != 604*time.Second {
-		t.Errorf("Runtime = %v, %v, want 10m4s", d, ok)
+	if d, err := Runtime(strings.NewReader(in)); err != nil || d != 604*time.Second {
+		t.Errorf("Runtime = %v, %v, want 10m4s", d, err)
 	}
 }
 

@@ -26,7 +26,7 @@ func TestVocab_IsCreator(t *testing.T) {
 		{"", false},
 	}
 	for _, tc := range tests {
-		if got := v.IsCreator(tc.tok); got != tc.want {
+		if got := v.isCreator(tc.tok); got != tc.want {
 			t.Errorf("IsCreator(%q) = %v, want %v", tc.tok, got, tc.want)
 		}
 	}
@@ -36,7 +36,7 @@ func TestVocab_IsCreator(t *testing.T) {
 func TestVocab_ShortNamesDoNotOverMatch(t *testing.T) {
 	v := NewVocab([]string{"CJ", "VIP"})
 	for _, tok := range []string{"cjhospital", "vipers", "vipsomething"} {
-		if v.IsCreator(tok) {
+		if v.isCreator(tok) {
 			t.Errorf("IsCreator(%q) = true; a 2-3 char name must not match as a prefix", tok)
 		}
 	}
@@ -46,7 +46,7 @@ func TestVocab_ShortNamesDoNotOverMatch(t *testing.T) {
 // contain ordinary words, and dropping them would destroy genuine title words.
 func TestVocab_SplitKeepsContentWords(t *testing.T) {
 	v := NewVocab([]string{"Molly", "Vanity", "Sinful"}) // real-world alias shapes
-	content, creator := v.Split(Tokens("Molly Catches Her Sinful Step-Son Watching"))
+	content, creator := v.split(tokensOf(stripTail("Molly Catches Her Sinful Step-Son Watching")))
 
 	for _, w := range []string{"molly", "catches", "sinful", "watching"} {
 		if !content[w] {
@@ -62,27 +62,27 @@ func TestVocab_SplitKeepsContentWords(t *testing.T) {
 func TestVocab_CreatorWordsDoNotInflateTitleSimilarity(t *testing.T) {
 	v := NewVocab([]string{"River Stone"})
 
-	a, _ := v.Split(Tokens("RiverStoneXXX - Nesting Season"))
-	b, _ := v.Split(Tokens("RiverStoneXXX - Prom Night"))
-	if sim := F1(a, b); sim > 0 {
+	a, _ := v.split(tokensOf(stripTail("RiverStoneXXX - Nesting Season")))
+	b, _ := v.split(tokensOf(stripTail("RiverStoneXXX - Prom Night")))
+	if sim := f1(a, b); sim > 0 {
 		t.Errorf("unrelated clips by one creator scored %.2f on content similarity, want 0", sim)
 	}
 
 	// Without the split they would share the handle token and look similar.
-	if sim := F1(Tokens("RiverStoneXXX - Nesting Season"), Tokens("RiverStoneXXX - Prom Night")); sim == 0 {
+	if sim := f1(tokensOf(stripTail("RiverStoneXXX - Nesting Season")), tokensOf(stripTail("RiverStoneXXX - Prom Night"))); sim == 0 {
 		t.Error("expected the raw tokens to collide on the handle; the split is what removes it")
 	}
 }
 
 func TestVocab_NilIsInert(t *testing.T) {
 	var v *Vocab
-	if v.IsCreator("anything") {
+	if v.isCreator("anything") {
 		t.Error("nil Vocab claimed a creator word")
 	}
 	if v.Len() != 0 {
 		t.Errorf("nil Vocab Len = %d", v.Len())
 	}
-	content, creator := v.Split(Tokens("Some Title Here"))
+	content, creator := v.split(tokensOf(stripTail("Some Title Here")))
 	if len(creator) != 0 {
 		t.Errorf("nil Vocab produced creator words: %v", keys(creator))
 	}

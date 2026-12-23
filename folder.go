@@ -43,7 +43,7 @@ func (ix *Index) folderName(sub Subtitle) string {
 		if genericFolders[squash(dir)] || onlyLanguage(dir) {
 			continue
 		}
-		if specificName(dir, Tokens(dir)) {
+		if specificName(dir, tokensOf(stripTail(dir))) {
 			return dir
 		}
 		return ""

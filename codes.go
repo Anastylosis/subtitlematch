@@ -12,6 +12,8 @@ var (
 	// Codes the general shape misses.
 	fc2Re = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])fc2[-_ ]*(?:ppv[-_ ]*)?(\d{5,7})(?:[^0-9]|$)`)
 	t28Re = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])t28[-_ ]?(\d{3})(?:[^0-9]|$)`)
+	// 010123-001 and 010123_01: month, day, year and a number.
+	datedRe = regexp.MustCompile(`(?:^|[^0-9A-Za-z])((?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{2}(?:-\d{3}|_\d{2,3}))(?:[^0-9A-Za-z]|$)`)
 	// QZX-123ch and QZX-123uc carry subtitles of their own.
 	subtitledRe = regexp.MustCompile(`(?i)^(ch|uc)(?:[^a-z0-9]|$)`)
 	yearRe      = regexp.MustCompile(`^(19|20)\d{2}$`)
@@ -40,13 +42,10 @@ const (
 
 // Codes extracts studio/JAV identifiers, normalised to ABC-123 with leading
 // zeros removed so "qzxu00765" and "QZXU-765" compare equal.
-func Codes(s string) map[string]bool {
-	out := map[string]bool{}
-	for code := range findCodes(s) {
-		out[code] = true
-	}
-	return out
-}
+//
+// A code made of a date, as in 010123-001, keeps its separator: studios that
+// write 010123_001 mean other videos. The codes are sorted.
+func Codes(s string) []string { return sortedKeys(findCodes(s)) }
 
 func findCodes(s string) map[string]strength { return codesOf(stripTail(s)) }
 
@@ -56,6 +55,10 @@ func codesOf(stripped string) map[string]strength {
 		return out
 	}
 	in := stripDomain(stripped)
+	for _, m := range datedRe.FindAllStringSubmatch(in, -1) {
+		out[m[1]] = strongCode
+	}
+	in = datedRe.ReplaceAllString(in, "|")
 	in = anyDateRe.ReplaceAllString(in, "|")
 	in = resolutionRe.ReplaceAllString(in, "|")
 	add := func(prefix, digits string, st strength) {

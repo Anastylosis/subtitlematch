@@ -2,6 +2,8 @@ package subtitlematch
 
 import (
 	"bufio"
+	"errors"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -45,28 +47,35 @@ var stopwordSets = map[string][]string{
 // Norwegian are full of "to", "do", "my" and "for", and have no list here.
 var onlyEnglish = strings.Fields("the and you that your have this with what are they not don't i'm it's can't here yes good just know she him how because should think")
 
+// ErrUnknownLanguage means that the text is too short, or fits no known language
+// or several.
+var ErrUnknownLanguage = errors.New("subtitlematch: unknown language")
+
 // DetectLanguage returns an ISO-639-1 code for a subtitle's text, plus a
-// confidence margin over the runner-up. ok is false when no language could be
-// determined with any confidence, a near-tie included: a missing tag is better
-// than a wrong one.
+// confidence margin over the runner-up. The error is ErrUnknownLanguage when no
+// language could be told with any confidence, a near-tie included, since a missing
+// tag is better than a wrong one. Otherwise it is the one that stopped the reading.
 //
 // Script is checked first: CJK, Hangul and Cyrillic do not need word
 // statistics.
-func DetectLanguage(r io.Reader) (lang string, confidence float64, ok bool) {
-	text := readSample(r, 64*1024)
+func DetectLanguage(r io.Reader) (lang string, confidence float64, err error) {
+	text, err := readSample(r, 64*1024)
+	if err != nil {
+		return "", 0, fmt.Errorf("subtitlematch: reading text: %w", err)
+	}
 	if strings.TrimSpace(text) == "" {
-		return "", 0, false
+		return "", 0, ErrUnknownLanguage
 	}
 	if l, found := detectScript(text); found {
 		if l == "" {
-			return "", 0, false
+			return "", 0, ErrUnknownLanguage
 		}
-		return l, 1, true
+		return l, 1, nil
 	}
 
 	words := tokenizeWords(text)
 	if len(words) < 5 {
-		return "", 0, false
+		return "", 0, ErrUnknownLanguage
 	}
 	counts := map[string]int{}
 	for _, w := range words {
@@ -93,7 +102,7 @@ func DetectLanguage(r io.Reader) (lang string, confidence float64, ok bool) {
 	// Below this the sample is too thin or the text is not one of the known
 	// languages; guessing would produce a wrong caption tag.
 	if bestScore < 0.03 || bestDistinct < minDistinct || bestScore-second < minMargin*bestScore {
-		return "", 0, false
+		return "", 0, ErrUnknownLanguage
 	}
 	if best == "en" {
 		seen := 0
@@ -103,10 +112,10 @@ func DetectLanguage(r io.Reader) (lang string, confidence float64, ok bool) {
 			}
 		}
 		if seen < 2 {
-			return "", 0, false
+			return "", 0, ErrUnknownLanguage
 		}
 	}
-	return best, bestScore - second, true
+	return best, bestScore - second, nil
 }
 
 const (
@@ -177,7 +186,7 @@ var (
 
 // readSample reads up to n bytes, skipping cue numbers and timestamps so the
 // statistics see dialogue rather than markup.
-func readSample(r io.Reader, n int) string {
+func readSample(r io.Reader, n int) (string, error) {
 	var b strings.Builder
 	sc := bufio.NewScanner(io.LimitReader(decodeText(r), int64(n)))
 	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -196,7 +205,11 @@ func readSample(r io.Reader, n int) string {
 		b.WriteString(markupRe.ReplaceAllString(line, " "))
 		b.WriteByte('\n')
 	}
-	return b.String()
+	// A line too long to read ends the sample, no more.
+	if err := sc.Err(); err != nil && !errors.Is(err, bufio.ErrTooLong) {
+		return "", err
+	}
+	return b.String(), nil
 }
 
 // tokenizeWords lowercases and splits on non-letters, keeping apostrophes so
