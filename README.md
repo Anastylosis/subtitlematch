@@ -96,6 +96,4 @@ changelog and the upgrade notes say how.
 
 ## License
 
-Copyright (C) 2026 Wasylq
-
-GPL-3.0-only — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Releases up to v0.4.0 were GPL-3.0-only.
