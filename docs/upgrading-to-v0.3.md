@@ -9,6 +9,8 @@ Everything that compiled against v0.2 still compiles. Results change.
   no longer are. Neither are a sequel against a lone first part, and a name that
   says little (`01`, `video`) without a runtime that agrees. `Likely` now needs a
   code or more than half the name.
+- **A subtitle named only after its language** (`Film/Subs/English.srt`) takes the
+  name of its folder from `Subtitle.Dirs`.
 - **A subtitle that ends early can be `Likely`** when it covers half of the video
   and the name or code agrees.
 - **An exact name matches in any script**, and with a language part the library
@@ -23,6 +25,8 @@ Everything that compiled against v0.2 still compiles. Results change.
   outlast them. A caller that refuses a subtitle on its result refuses more now.
 - `Reasons` has new texts: `possible code`, `different code`, `different ...
   number`, `same number`, `number not in the video's name`, `same short name`,
-  `other words`.
+  `other words`, `named by its folder`.
+- `Conflicts` is new. Before keeping one of several subtitles for a video, look at
+  `Different`: the others may belong to parts that are missing.
 - `SplitLang` is new: the base name and language of a subtitle's stem.
 - There is one dependency now, `golang.org/x/text`.

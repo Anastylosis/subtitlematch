@@ -15,6 +15,8 @@ output of `Tokens` or `Codes`: both give other values now.
   written: `Part 2`, `S01E05`, `1x05`, `E05`, `III`, `05 - Title`, `QZX-123B`
 - A missing video is no longer confirmed as a scene with a shorter title when others
   of its series are in the library
+- A title with one word swapped for another (`Morning`, `Evening`) is `Likely` at best
+- `Film/Subs/English.srt` is matched by the name of its folder
 - `Confirmed` and `Likely` need more agreement; an exact name with another runtime,
   or one that says little such as `01`, is not enough for `Confirmed`
 - A subtitle that covers at least half of the video and ends early can be `Likely`
@@ -31,7 +33,8 @@ output of `Tokens` or `Codes`: both give other values now.
 - **Language.** Ukrainian is new; unsure answers are ok=false, so Polish or
   Norwegian is not called English
 - **API.** `KeyVersion` tells callers when stored keys are out of date; `SplitLang`
-  takes the language part off a stem
+  takes the language part off a stem; `Conflicts` finds subtitles that claim one
+  video and says when they cannot be the same transcript
 - Matching is about ten times faster in large libraries; very long names are cut
 - New dependency: `golang.org/x/text`
 

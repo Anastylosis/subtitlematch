@@ -57,7 +57,8 @@ Three fields carry more weight than they look:
 
 - **`Runtime`** separates videos whose names cannot. Populate it via `subs.Runtime(r)`, which
   reads the last cue time from an SRT, VTT or ASS stream.
-- **`Dirs`** contributes creator evidence only. People file subtitles under a
+- **`Dirs`** contributes creator evidence only, unless the file is named after its
+  language alone (`Subs/English.srt`). People file subtitles under a
   performer or studio folder, which names the creator even when the filename
   does not. A folder counts only when it is the whole name.
 - **`Date`** is a second discriminator alongside runtime: same title, same
@@ -103,6 +104,7 @@ a subtitle onto the wrong video is worse than leaving it alone. Treating it as
 | `RuntimeFit(sub, scene)` | agreement score and delta for two durations |
 | `DetectLanguage(r)` | ISO-639-1 code from subtitle text; not ok when two languages fit about equally |
 | `Tokens(s)`, `Codes(s)` | normalised token and studio/JAV code sets; only the first 4 KiB of `s` are read |
+| `Conflicts(matches)` | videos that several subtitles of one language claim, and whether those can be transcripts of one video |
 | `SplitLang(stem)` | the stem without its language part, and the language: `clip.pt-BR.forced` gives `clip` and `pt` |
 | `StripNoise(stem)` | drop release-tag noise from a filename stem |
 | `F1(a, b)`, `Overlap(a, b)` | set similarity primitives |

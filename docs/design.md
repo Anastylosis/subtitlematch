@@ -235,6 +235,12 @@ would inflate title similarity for everything inside it. The folder must be the
 whole name of the scene's studio or a performer: by single words, a language
 folder called "English" would point at every studio with that word in its name.
 
+One layout turns this round. In `Quiet.Harbor.2019/Subs/English.srt` the file is
+named after nothing but its language, so the nearest folder that is not a generic
+one stands in for the name. It has to be specific, and the match is `Likely` at best
+without a runtime that agrees. A folder such as `Season 1` ends the search, since
+the one above it holds many videos.
+
 ## Cost control
 
 Tokens appearing in more scenes than `tokenDFCap` (4000) are ignored during
@@ -275,14 +281,16 @@ candidates the caller asked for:
 A date that disagrees turns `Confirmed` into `Likely`. So do a number that only
 the subtitle has and a shared code between two unlike titles.
 
+A word swapped for another in the same place holds a match back too, unless a code,
+the exact name or the date agrees. `Quiet Harbor Morning` shares two words of three
+with `Quiet Harbor Evening`, and episodes of a show often have one length. The names
+are laid side by side in order: words added or left out are fine, one in the place
+of another is not. Spelling variants, creator handles and words such as `full video`
+do not count. Looking only at which words each side lacks was tried first and
+turned ten of 44 right matches of a real library into `Likely`, all of them over a
+handle in front of the title.
+
 ### What this does not catch
 
-`Quiet Harbor Morning` against a lone `Quiet Harbor Evening` of the same length is
-`Confirmed`: two words of three and a runtime. Capping every pair where each side
-has a word the other lacks was tried and turned ten of 44 right matches of a real
-library into `Likely`, because real names differ on both sides too. Weighing words
-by how rare they are would do better, but needs counts over the whole library.
-
-The verdict also requires real name agreement rather than trusting a score that
-runtime alone could have inflated, which is why `Candidate.NameSim` is kept
-separately from `Score`.
+A lone `Quiet Harbor` for a subtitle called `Quiet Harbor Evening`, when both have
+the same length by chance: words left out are too common to hold back.
