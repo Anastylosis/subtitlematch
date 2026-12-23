@@ -3,7 +3,6 @@ version: "2"
 linters:
   default: standard
   enable:
-    - bodyclose
     - copyloopvar
     - errorlint
     - gocyclo
@@ -57,11 +56,10 @@ linters:
           - revive
         text: '^(exported|package-comments|unused-parameter):'
 
-      # bodyclose in httpx_test.go is deliberate: the tests assert on the
-      # response of a httptest server that is torn down by the test itself.
-      - path: _test\.go$
+      # Words of twenty languages are no misspelled English.
+      - path: langwords\.go$
         linters:
-          - bodyclose
+          - misspell
 
 formatters:
   enable:

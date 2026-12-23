@@ -13,6 +13,8 @@ var langCodes = map[string]string{
 	"tr": "tr", "tur": "tr", "ar": "ar", "ara": "ar", "cs": "cs", "cze": "cs", "ces": "cs",
 	"hu": "hu", "hun": "hu", "el": "el", "gre": "el", "ell": "el", "uk": "uk", "ukr": "uk",
 	"ro": "ro", "rum": "ro", "ron": "ro", "he": "he", "heb": "he",
+	"sk": "sk", "slk": "sk", "slo": "sk", "bg": "bg", "bul": "bg", "fa": "fa", "fas": "fa",
+	"id": "id", "vi": "vi", "vie": "vi", "th": "th",
 }
 
 var (

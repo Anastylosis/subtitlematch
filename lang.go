@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Language detection matters because Stash reads the code from the filename:
@@ -18,34 +19,6 @@ import (
 //
 // Rather than trust the filename (which is frequently wrong or absent), the
 // language is detected from the subtitle's own text.
-
-// stopwordSets are high-frequency function words per language. Function words
-// are used because they are short, extremely common, and largely disjoint
-// across these languages, which makes them reliable on small samples.
-var stopwordSets = map[string][]string{
-	"en": {"the", "and", "you", "that", "your", "have", "this", "with", "for", "not",
-		"are", "was", "what", "just", "like", "know", "don't", "i'm", "it's", "she",
-		"they", "but", "get", "him", "her", "how", "why", "can't",
-		"is", "it", "to", "of", "my", "me", "we", "be", "so", "do", "here", "yes", "good",
-		"come"},
-	"es": {"que", "de", "la", "el", "los", "las", "un", "una", "por", "con", "para",
-		"no", "es", "en", "mi", "tu", "su", "te", "se", "lo", "como", "pero", "muy",
-		"está", "estoy", "eres", "quiero", "más", "bien", "sí"},
-	"pt": {"que", "não", "de", "você", "para", "com", "uma", "meu", "minha", "isso",
-		"está", "eu", "ele", "ela", "mas", "muito", "bem", "sim", "por", "como"},
-	"fr": {"que", "de", "le", "la", "les", "un", "une", "pour", "avec", "pas", "je",
-		"tu", "il", "elle", "est", "dans", "mon", "ma", "mais", "très", "oui", "vous"},
-	"de": {"und", "der", "die", "das", "ich", "du", "nicht", "ist", "zu", "den",
-		"mit", "ein", "eine", "auf", "für", "aber", "sehr", "ja", "was", "wie"},
-	"it": {"che", "di", "il", "la", "un", "una", "per", "con", "non", "sono", "mio",
-		"tuo", "ma", "molto", "sì", "come", "questo", "cosa"},
-	"nl": {"het", "een", "van", "je", "niet", "dat", "en", "ik", "is", "met", "maar",
-		"heel", "wat", "hoe", "voor"},
-}
-
-// onlyEnglish are words of the English list no neighbour uses. Polish, Czech and
-// Norwegian are full of "to", "do", "my" and "for", and have no list here.
-var onlyEnglish = strings.Fields("the and you that your have this with what are they not don't i'm it's can't here yes good just know she him how because should think")
 
 // ErrUnknownLanguage means that the text is too short, or fits no known language
 // or several.
@@ -66,61 +39,43 @@ func DetectLanguage(r io.Reader) (lang string, confidence float64, err error) {
 	if strings.TrimSpace(text) == "" {
 		return "", 0, ErrUnknownLanguage
 	}
+	if !validUTF8(text) {
+		if lang, confidence = detectLegacy(text); lang == "" {
+			return "", 0, ErrUnknownLanguage
+		}
+		return lang, confidence, nil
+	}
 	if l, found := detectScript(text); found {
 		if l == "" {
 			return "", 0, ErrUnknownLanguage
 		}
 		return l, 1, nil
 	}
-
-	words := tokenizeWords(text)
-	if len(words) < 5 {
+	if lang, confidence = detectWords(text); lang == "" {
 		return "", 0, ErrUnknownLanguage
 	}
-	counts := map[string]int{}
-	for _, w := range words {
-		counts[w]++
-	}
+	return lang, confidence, nil
+}
 
-	var best string
-	var bestScore, second float64
-	var bestDistinct int
-	for l, set := range stopwordSets {
-		var hits, distinct int
-		for _, sw := range set {
-			hits += counts[sw]
-			if counts[sw] > 0 {
-				distinct++
-			}
-		}
-		if s := float64(hits) / float64(len(words)); s > bestScore {
-			second, bestScore, best, bestDistinct = bestScore, s, l, distinct
-		} else if s > second {
-			second = s
+// validUTF8 forgives a few bad bytes, and a letter cut at the end of the sample.
+func validUTF8(s string) bool {
+	bad := 0
+	for i, r := range s {
+		if r == utf8.RuneError && !strings.HasPrefix(s[i:], string(utf8.RuneError)) {
+			bad++
 		}
 	}
-	// Below this the sample is too thin or the text is not one of the known
-	// languages; guessing would produce a wrong caption tag.
-	if bestScore < 0.03 || bestDistinct < minDistinct || bestScore-second < minMargin*bestScore {
-		return "", 0, ErrUnknownLanguage
-	}
-	if best == "en" {
-		seen := 0
-		for _, w := range onlyEnglish {
-			if counts[w] > 0 {
-				seen++
-			}
-		}
-		if seen < 2 {
-			return "", 0, ErrUnknownLanguage
-		}
-	}
-	return best, bestScore - second, nil
+	return bad <= 1+len(s)/1000
 }
 
 const (
-	// minDistinct is how many different function words a language needs. One
-	// repeated word ("come", "no") belongs to several languages.
+	// minWords is the least text that can be told apart.
+	minWords = 5
+	// minShare is how much of a text the frequent words of its language make up
+	// at least. In real sentences it is nearly half.
+	minShare = 0.2
+	// minDistinct is how many different ones of them it needs. One repeated word
+	// ("come", "no") belongs to several languages.
 	minDistinct = 3
 	// minMargin is the lead over the runner-up, as a share of the best score.
 	minMargin = 0.1
@@ -129,16 +84,51 @@ const (
 	minScript = 0.2
 )
 
+// detectWords tells languages in the Latin script apart by their most frequent
+// words. It returns nothing when unsure.
+func detectWords(text string) (lang string, margin float64) {
+	words := tokenizeWords(text)
+	if len(words) < minWords {
+		return "", 0
+	}
+	counts := map[string]int{}
+	for _, w := range words {
+		counts[w]++
+	}
+	var best, second float64
+	var distinct int
+	for l, set := range languageWords {
+		var hits, different int
+		for _, w := range set {
+			if n := counts[w]; n > 0 {
+				hits += n
+				different++
+			}
+		}
+		if s := float64(hits) / float64(len(words)); s > best {
+			second, best, lang, distinct = best, s, l, different
+		} else if s > second {
+			second = s
+		}
+	}
+	if best < minShare || distinct < minDistinct || best-second < minMargin*best || neighbours[lang] {
+		return "", 0
+	}
+	return lang, best - second
+}
+
 // detectScript identifies languages by writing system. found with an empty
 // language means the script is known but the language is not.
 func detectScript(text string) (lang string, found bool) {
-	var han, kana, hangul, cyrillic, ukrainian, russian, total int
+	var han, kana, hangul, cyrillic, arabic, greek, hebrew, thai, total int
+	seen := map[rune]int{}
 	for _, r := range strings.ToLower(text) {
 		if !unicode.IsLetter(r) {
 			continue
 		}
 		total++
 		switch {
+		case r < 0x250:
 		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
 			kana++
 		case unicode.Is(unicode.Han, r):
@@ -147,12 +137,16 @@ func detectScript(text string) (lang string, found bool) {
 			hangul++
 		case unicode.Is(unicode.Cyrillic, r):
 			cyrillic++
-			switch r {
-			case 'і', 'ї', 'є', 'ґ':
-				ukrainian++
-			case 'ы', 'э', 'ё':
-				russian++
-			}
+			seen[r]++
+		case unicode.Is(unicode.Arabic, r):
+			arabic++
+			seen[r]++
+		case unicode.Is(unicode.Greek, r):
+			greek++
+		case unicode.Is(unicode.Hebrew, r):
+			hebrew++
+		case unicode.Is(unicode.Thai, r):
+			thai++
 		}
 	}
 	enough := func(n int) bool { return total > 0 && float64(n) >= minScript*float64(total) }
@@ -167,15 +161,52 @@ func detectScript(text string) (lang string, found bool) {
 		}
 		return "zh", true
 	case enough(cyrillic):
-		switch {
-		case ukrainian > russian:
-			return "uk", true
-		case russian > 0:
-			return "ru", true
-		}
-		return "", true
+		return cyrillicLanguage(seen, cyrillic), true
+	case enough(arabic):
+		return arabicLanguage(seen, arabic), true
+	case enough(greek):
+		return "el", true
+	case enough(hebrew):
+		return "he", true
+	case enough(thai):
+		return "th", true
 	}
 	return "", false
+}
+
+// cyrillicLanguage goes by the letters only some languages have.
+func cyrillicLanguage(seen map[rune]int, total int) string {
+	count := func(letters string) (n int) {
+		for _, r := range letters {
+			n += seen[r]
+		}
+		return n
+	}
+	ukrainian, russian := count("іїєґ"), count("ыэё")
+	switch {
+	// Belarusian, Macedonian, Serbian.
+	case count("ўјљњѓќџћђѕ")*200 > total:
+		return ""
+	case ukrainian > russian:
+		return "uk"
+	case russian > 0:
+		return "ru"
+	// Bulgarian has it in the place of a vowel, Russian hardly ever.
+	case seen['ъ']*150 > total:
+		return "bg"
+	}
+	return ""
+}
+
+func arabicLanguage(seen map[rune]int, total int) string {
+	switch {
+	// Urdu, Kurdish, Uyghur, Pashto.
+	case (seen['ٹ']+seen['ڈ']+seen['ں']+seen['ے']+seen['ۆ']+seen['ە']+seen['ې']+seen['ړ'])*200 > total:
+		return ""
+	case (seen['پ']+seen['چ']+seen['ژ']+seen['گ']+seen['ی'])*50 > total:
+		return "fa"
+	}
+	return "ar"
 }
 
 var (

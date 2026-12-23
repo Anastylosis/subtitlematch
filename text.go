@@ -8,19 +8,34 @@ import (
 	"unicode/utf8"
 )
 
-// decodeText drops a byte-order mark and turns UTF-16 into UTF-8. Without a
-// mark the bytes pass through unchanged.
+// decodeText drops a byte-order mark and turns UTF-16 into UTF-8, also
+// when it has no mark. Other bytes pass through unchanged.
 func decodeText(r io.Reader) io.Reader {
 	br := bufio.NewReader(r)
-	head, _ := br.Peek(3)
+	head, _ := br.Peek(64)
 	switch {
-	case len(head) == 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF:
+	case len(head) >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF:
 		_, _ = br.Discard(3)
 	case len(head) >= 2 && head[0] == 0xFF && head[1] == 0xFE:
 		_, _ = br.Discard(2)
 		return &utf16Reader{src: br, order: binary.LittleEndian}
 	case len(head) >= 2 && head[0] == 0xFE && head[1] == 0xFF:
 		_, _ = br.Discard(2)
+		return &utf16Reader{src: br, order: binary.BigEndian}
+	}
+	// Without a mark: digits and line ends have a zero for their other half.
+	var even, odd int
+	for i, b := range head {
+		if b == 0 && i%2 == 0 {
+			even++
+		} else if b == 0 {
+			odd++
+		}
+	}
+	switch {
+	case odd*4 > len(head) && even == 0:
+		return &utf16Reader{src: br, order: binary.LittleEndian}
+	case even*4 > len(head) && odd == 0:
 		return &utf16Reader{src: br, order: binary.BigEndian}
 	}
 	return br
