@@ -39,7 +39,8 @@ var (
 	// looksRandom decides.
 	idTailRe = regexp.MustCompile(`[-_]([A-Za-z0-9]{8})$`)
 	// The 11-character id a common downloader adds, "[dQw4w9WgXcQ]".
-	idBracketRe = regexp.MustCompile(`\s*\[([A-Za-z0-9_-]{11})\]$`)
+	innerCapitalRe = regexp.MustCompile(`[a-z0-9][A-Z]`)
+	idBracketRe    = regexp.MustCompile(`\s*\[([A-Za-z0-9_-]{11})\]$`)
 	// Words looksRandom would take for an id: "iPhone15", "Part1of2".
 	wordTailRe = regexp.MustCompile(`^([a-z]?[A-Z][a-z]{3,}\d*|(?i:part)\d+of\d+)$`)
 
@@ -47,7 +48,7 @@ var (
 	// Release tags that span separators; single words are in noiseWords.
 	tagRe = regexp.MustCompile(`(?i)\b(dts[-. ]?hd([-. ]?ma)?|web[-. ]?(dl|rip)|blu-ray|sub[\s-]?merge|[xh][. ]26[45]|(ddp?|aac|e?ac3|dts)[. ]?\d[. ]\d)\b`)
 	// Resolutions and sound formats with a number stuck to them.
-	noiseWordRe = regexp.MustCompile(`^(\d{3,4}[pi]\d*|[248]k|\d+bit|(ddp?|aac|e?ac3|dts)\d+)$`)
+	noiseWordRe = regexp.MustCompile(`^(\d{3,4}[pi]\d*|[248]k|\d+bit|\d{2,3}fps|\d{4,5}k|(ddp?|aac|e?ac3|dts)\d+)$`)
 
 	// Scrapers write é as _C3_A9.
 	hexRunRe = regexp.MustCompile(`(_[0-9A-Fa-f]{2}){2,}`)
@@ -216,19 +217,24 @@ func stripDomain(s string) string {
 // Creators' names stay in. The words are sorted, each once. A name without any,
 // such as "01" or a time, is a word itself, so that a search can find it.
 func Tokens(s string) []string {
-	out := sortedKeys(tokensOf(stripTail(s)))
-	if len(out) == 0 {
-		base, _ := SplitLang(s)
-		if key := stemKey(cutLong(base)); key != "" {
-			return []string{key}
-		}
+	if out := sortedKeys(tokensOf(stripTail(s))); len(out) > 0 {
+		return out
 	}
-	return out
+	return wholeName(s)
 }
 
-// Keys returns what NewIndex files a scene under: the Tokens of all its names, and
-// the Codes of its filename and title. A caller that searches a database for the
-// scenes to match can store them, and look up a subtitle by those of a SceneRef
+func wholeName(s string) []string {
+	base, _ := SplitLang(s)
+	if key := stemKey(cutLong(base)); key != "" {
+		return []string{key}
+	}
+	return nil
+}
+
+// Keys returns the words and codes that lead Match to a scene: the words of all its
+// names, and the codes of its filename and title. A filename or title without words
+// counts as one, as in Tokens. A caller that searches a database for
+// the scenes to match can store them, and look up a subtitle by those of a SceneRef
 // with its names. Either is nil when there are none. See KeyVersion.
 func Keys(scene SceneRef) (tokens, codes []string) {
 	words, found := map[string]bool{}, map[string]bool{}
@@ -238,7 +244,7 @@ func Keys(scene SceneRef) (tokens, codes []string) {
 		maps.Copy(found, listSet(Codes(name)))
 	}
 	for _, name := range append([]string{scene.Studio}, scene.Performers...) {
-		maps.Copy(words, listSet(Tokens(name)))
+		maps.Copy(words, tokensOf(stripTail(name)))
 	}
 	return sortedKeys(words), sortedKeys(found)
 }

@@ -14,24 +14,28 @@ const (
 // in this library that some scene was bound to share them.
 func (ix *Index) commonWords(c *Candidate, content map[string]bool) bool {
 	n := float64(len(ix.scenes))
-	if ix.selected || n < smallLibrary {
+	with := func(w string) int { return len(ix.byToken[w]) }
+	if ix.library != nil {
+		n, with = float64(ix.library.Scenes), func(w string) int { return max(ix.library.With[w], len(ix.byToken[w])) }
+	}
+	if ix.library == nil && ix.selected || n < smallLibrary {
 		return false
 	}
-	scene := c.Scene.titleContent
-	if f1(content, c.Scene.stemContent) > f1(content, scene) {
-		scene = c.Scene.stemContent
+	scene := c.entry.titleContent
+	if f1(content, c.entry.stemContent) > f1(content, scene) {
+		scene = c.entry.stemContent
 	}
 	expected := n
 	for w := range content {
 		if scene[w] {
-			expected *= float64(len(ix.byToken[w])) / n
+			expected *= float64(with(w)) / n
 		}
 	}
 	// The same creator or episode by accident as well is rarer still, but not in
 	// a library with one creator.
 	if c.Has(ReasonCreator) {
 		share := 0.1
-		for name := range c.Scene.folders {
+		for name := range c.entry.folders {
 			share = max(share, float64(ix.byCreator[name])/n)
 		}
 		expected *= share
@@ -91,7 +95,7 @@ func (ix *Index) findOrdinary(tokens func(scene int) []map[string]bool) {
 
 // hasHandle reports that a word of a name, as Tokens gives it, is the handle of
 // one of the scene's creators.
-func (s *SceneRef) hasHandle(w string) bool {
+func (s *entry) hasHandle(w string) bool {
 	return startsWithAny(map[string]bool{w: true}, s.folders) || s.folders[w] || s.folders[w+"s"]
 }
 
@@ -138,7 +142,7 @@ func (ix *Index) countNames() {
 	}
 }
 
-func (s *SceneRef) isNamed(w string) bool {
+func (s *entry) isNamed(w string) bool {
 	for _, who := range s.names {
 		if who[w] {
 			return true
@@ -149,7 +153,7 @@ func (s *SceneRef) isNamed(w string) bool {
 
 // namesOne reports that a subtitle spells a performer or studio of the scene
 // whose name is a single word.
-func (ix *Index) namesOne(tokens map[string]bool, s *SceneRef) bool {
+func (ix *Index) namesOne(tokens map[string]bool, s *entry) bool {
 	for _, who := range s.names {
 		if len(who) != 1 {
 			continue

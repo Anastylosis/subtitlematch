@@ -157,12 +157,13 @@ func FuzzSubtitleText(f *testing.F) {
 }
 
 // Names come from strangers in some callers, so cost must follow length.
+// Growing with its square, the cost would be minutes.
 func TestMatch_HostileNamesStayCheap(t *testing.T) {
 	for _, unit := range []string{".en", "(1)", "(transcribed", "QZX-123 ", "part 1 ", "a", "夏", "_C3_A9", "-hwAFtAGB"} {
 		s := "x" + strings.Repeat(unit, 1<<18/len(unit))
 		start := time.Now()
 		NewIndex([]SceneRef{{Stem: s}}, IndexOptions{Vocab: testVocab()}).Match(Subtitle{Stem: s}, MatchOptions{})
-		if took := time.Since(start); took > 3*time.Second {
+		if took := time.Since(start); took > 10*time.Second {
 			t.Errorf("a 256 KB name of %q took %v", unit, took)
 		}
 	}

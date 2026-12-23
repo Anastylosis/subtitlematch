@@ -17,6 +17,10 @@ var (
 	// "Part A" closing a name, and the halves of a code: QZX-123A, qzx00123hhb1.
 	letterPartRe = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:part|pt|cd|disc)[\s._+-]+([a-f])$`)
 	codeHalfRe   = regexp.MustCompile(`(?i)(?:^|[^a-z])[a-z]{2,6}(?:[-_ ]?\d{3,5}([a-f])|0\d{4}[a-z]{1,4}(\d))(?:[^a-z0-9]|$)`)
+	// "QZX-123-B", and "QZX-123 B" at the end, where it is no article.
+	codeLetterRe = regexp.MustCompile(`(?i)(?:^|[^a-z])[a-z]{2,6}[-_ ]?\d{3,5}(?:[-_]([a-f])(?:[^a-z0-9]|$)|\s([a-f])$)`)
+	// "2 of 3".
+	partOfRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(\d{1,2})[\s._]*of[\s._]*\d{1,2}(?:[^a-z0-9]|$)`)
 	// "05 - Quiet Harbor" and "Quiet Harbor - 05 - Paper Lantern".
 	betweenRe = regexp.MustCompile(`(?:^\s*|\s-\s)(\d{1,3})\s-\s`)
 	// "Quiet Harbor 3 - River Stone".
@@ -84,11 +88,17 @@ func nameNumbers(names ...string) numbers {
 		for _, m := range codeHalfRe.FindAllStringSubmatch(name, -1) {
 			out.add("code part", letterNumber(m[1])+m[2])
 		}
+		if m := partOfRe.FindStringSubmatch(name); m != nil {
+			out.add("part", m[1])
+		}
 		// "(1)" is what a browser adds to a second download, not a number.
-		s := stripTail(name)
+		s := partOfRe.ReplaceAllString(stripTail(name), "|")
 		s = anyDateRe.ReplaceAllString(s, "|")
 		s = resolutionRe.ReplaceAllString(s, "|")
 		s = strings.TrimRight(bracketsRe.ReplaceAllString(s, " "), " _.+-|")
+		if m := codeLetterRe.FindStringSubmatch(s); m != nil {
+			out.add("code part", letterNumber(m[1])+letterNumber(m[2]))
+		}
 		if m := letterPartRe.FindStringSubmatch(s); m != nil {
 			out.add("part", letterNumber(m[1]))
 		}
@@ -109,7 +119,7 @@ func nameNumbers(names ...string) numbers {
 }
 
 // lineCounts are resolutions written without their p.
-var lineCounts = wordSet("360 480 540 576 720")
+var lineCounts = wordSet("360 480 540 576 720 1080 1440 2160 4320")
 
 // letterNumber turns a to f into 1 to 6.
 func letterNumber(s string) string {
@@ -149,7 +159,8 @@ func cutNumbers(s string) string {
 		last = end
 	})
 	b.WriteString(s[last:])
-	s = seasonEpisodeRe.ReplaceAllString(b.String(), " ")
+	s = partOfRe.ReplaceAllString(b.String(), " ")
+	s = seasonEpisodeRe.ReplaceAllString(s, " ")
 	return episodeRe.ReplaceAllString(s, " ")
 }
 

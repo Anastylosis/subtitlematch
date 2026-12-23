@@ -10,15 +10,36 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-var dateRe = regexp.MustCompile(`(20\d{2})[-_.](\d{2})[-_.](\d{2})`)
+var (
+	// 2023-05-23 and 20230523.
+	dateRe = regexp.MustCompile(`(?:^|[^0-9])(20\d{2})(?:[-_. ](\d{2})[-_. ](\d{2})|(\d{2})(\d{2}))(?:[^0-9]|$)`)
+	// 23.05.2023. With a day up to the 12th it may as well be the month.
+	dayFirstRe = regexp.MustCompile(`(?:^|[^0-9])(1[3-9]|2\d|3[01])[-_. ](\d{2})[-_. ](20\d{2})(?:[^0-9]|$)`)
+)
 
-// subDate pulls a YYYY-MM-DD date out of a filename stem, if present.
+// subDate pulls a date out of a filename stem, as YYYY-MM-DD.
 func subDate(stem string) string {
-	m := dateRe.FindStringSubmatch(stem)
-	if m == nil {
-		return ""
+	stem = cutLong(stem)
+	if m := dateRe.FindStringSubmatch(stem); m != nil {
+		return m[1] + "-" + m[2] + m[4] + "-" + m[3] + m[5]
 	}
-	return m[1] + "-" + m[2] + "-" + m[3]
+	if m := dayFirstRe.FindStringSubmatch(stem); m != nil {
+		return m[3] + "-" + m[2] + "-" + m[1]
+	}
+	return ""
+}
+
+// cutDates takes out a date that begins with the year. Other numbers in the shape
+// of one stay: a time, or a date that the other name may write in another order.
+func cutDates(stem string) string {
+	at := dateRe.FindStringSubmatchIndex(stem)
+	if at == nil {
+		return stem
+	}
+	if _, ok := parseDate(subDate(stem)); !ok {
+		return stem
+	}
+	return stem[:at[2]] + " " + stem[max(at[7], at[11]):]
 }
 
 // parseDate parses a strict YYYY-MM-DD date. ok is false for empty or

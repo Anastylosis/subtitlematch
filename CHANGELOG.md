@@ -11,10 +11,14 @@ The API changes: see [upgrading to v0.4](docs/upgrading-to-v0.4.md).
 - **Fewer wrong `Confirmed`.** Sharing only words that many videos of the library share,
   a code or a word that only the subtitle has, or a repeated word in the place of
   another, is `Likely` at best. So is `Part 3` for `S01E03`. Names that differ only in
-  their date are `Ambiguous`
+  their date, a long number or `session12` are `Likely` at best, and `Ambiguous` when
+  there is no title beside it (`DSC_0012`)
+- Dates such as `20230523` and `23.05.2023`, `2 of 3`, and code halves such as `QZX-123-B`
 - **Languages.** `DetectLanguage` called Romanian and Catalan Spanish, Belarusian Russian,
   and often Danish German. It now knows 30 languages, answers "unknown" for their
-  neighbours, and reads files in older encodings and UTF-16 without a mark
+  neighbours and for files with little but exclamations, and reads files in older
+  encodings and UTF-16 without a mark
+- `IndexOptions.Library`, for callers that match against a part of a library
 - `Keys` gives the tokens and codes a scene is filed under. A name without words, such
   as `01`, is its own token
 - `Subtitle.VideoLength`, for callers that know the length of the subtitle's video

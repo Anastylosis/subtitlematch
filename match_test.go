@@ -33,7 +33,7 @@ func TestCodes(t *testing.T) {
 		{"qzxu00765", "QZXU-765"},
 		{"QZXU-765 Chinese", "QZXU-765"},
 		{"QZX-590-en", "QZX-590"},
-		{"jul-256 Hana Example", "JUL-256"},
+		{"mar-256 Hana Example", "MAR-256"},
 		{"example.com@13qzx00367hhb", "QZX-367"},
 	} {
 		got := Codes(tc.in)

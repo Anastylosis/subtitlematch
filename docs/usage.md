@@ -38,7 +38,11 @@ index := subs.NewIndex(scenes, subs.IndexOptions{
   scene". See [design.md](design.md) for why that distinction matters.
 - **`Selected`** says that the scenes were already picked for this subtitle, for
   example by a database query for its words. How common a word is among them then
-  means nothing, and is not used. Give the whole library when you can.
+  means nothing, and is not used. Give the whole library when you can, or its counts:
+- **`Library`** has the size of the library and in how many of its scenes each of the
+  subtitle's `Tokens` occurs. A query over the stored tokens gives both. Count only
+  scenes that have a name, and no word less than a tenth of them if it has more: a
+  count that stops early makes a common word look rare.
 
 Scenes are described by `SceneRef`: the stem, title, studio, performers and
 duration your backend already knows.
@@ -119,9 +123,9 @@ if m.Best().Has(subs.ReasonDateMismatch) {
 |---|---|
 | `Runtime(r)` | last cue time from an SRT, VTT or ASS stream; `ErrNoCues` when it has none, another error when it cannot be read to its end |
 | `RuntimeFit(sub, scene)` | agreement score and delta for two durations |
-| `DetectLanguage(r)` | ISO-639-1 code from subtitle text, in UTF-8, UTF-16 or an older encoding; `ErrUnknownLanguage` when none fits, or two about equally. Knows ar, bg, cs, da, de, el, en, es, fa, fi, fr, he, hu, id, it, ja, ko, nl, no, pl, pt, ro, ru, sk, sv, th, tr, uk, vi and zh |
+| `DetectLanguage(r)` | ISO-639-1 code from subtitle text, in UTF-8, UTF-16 or an older encoding; `ErrUnknownLanguage` when none fits, or two about equally. The confidence is how far the next best language is behind. Knows ar, bg, cs, da, de, el, en, es, fa, fi, fr, he, hu, id, it, ja, ko, nl, no, pl, pt, ro, ru, sk, sv, th, tr, uk, vi and zh |
 | `Tokens(s)`, `Codes(s)` | normalised words and studio/JAV codes, sorted; only the first 4 KiB of `s` are read |
-| `Keys(scene)` | the tokens and codes `NewIndex` files a scene under |
+| `Keys(scene)` | the tokens and codes that lead to a scene |
 | `Conflicts(matches)` | videos that several subtitles of one language claim, and whether those can be transcripts of one video |
 | `SplitLang(stem)` | the stem without its language part, and the language: `clip.pt-BR.forced` gives `clip` and `pt` |
 | `HMS(d)` | duration as `H:MM:SS`, for reports |
@@ -147,7 +151,7 @@ Neither the report nor the golden file is committed — regenerate your own
 from a live library:
 
 ```sh
-custodian subs scan --dir <loose subs> --json report.json
+custodian captions scan --dir <loose subs> --json report.json
 SUBS_CORPUS=report.json go test -run TestCorpusReplay -update ./...
 ```
 

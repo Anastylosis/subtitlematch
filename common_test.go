@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 )
 
 // commonLibrary is large enough to count words in: "quiet harbor" is everywhere,
@@ -180,6 +181,9 @@ func TestKeys(t *testing.T) {
 	if !slices.Equal(codes, []string{"QZX-123"}) {
 		t.Errorf("codes %v", codes)
 	}
+	if tokens, _ := Keys(SceneRef{Stem: "01", Title: "Harbor", Studio: "21"}); !slices.Equal(tokens, []string{"01", "harbor"}) {
+		t.Errorf("%v", tokens)
+	}
 	for _, stem := range []string{"01", "2023-05-23 14-30-00", "01.en"} {
 		if tokens, _ := Keys(SceneRef{Stem: stem}); len(tokens) != 1 {
 			t.Errorf("%q: %v", stem, tokens)
@@ -187,5 +191,177 @@ func TestKeys(t *testing.T) {
 	}
 	if a, b := Tokens("01.en"), Tokens("01"); !slices.Equal(a, b) {
 		t.Errorf("%v, %v", a, b)
+	}
+}
+
+// Names that agree in every word, but not in what is no word.
+func TestMatch_NumbersThatTell(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"DSC_0012", "DSC_0034"},
+		{"VID_20230523_143000", "VID_20230524_101010"},
+		{"Summer Festival 2019", "Summer Festival 2020"},
+		{"Weekly Meeting #1024", "Weekly Meeting #1025"},
+		{"Morning Yoga Flow 20230523", "Morning Yoga Flow 20230611"},
+		{"Morning Yoga Flow 23.05.2023", "Morning Yoga Flow 11.06.2023"},
+		{"Screen Recording 2023-05-23 at 14.30.00", "Screen Recording 2023-05-23 at 16.45.10"},
+		{"Quiet Harbor Lights (2 of 3)", "Quiet Harbor Lights (3 of 3)"},
+		{"Quiet Harbor Lights Side A", "Quiet Harbor Lights Side B"},
+		{"Quiet Harbor Lights v2", "Quiet Harbor Lights v3"},
+		{"QZX-123-B", "QZX-123-A"},
+		{"QZX-123 B", "QZX-123 A"},
+		{"Quiet Harbor Lights", "Quiet Harbor Nights"},
+		{"Daily Report Morning 2023-05-23", "Daily Report Evening 2023-05-23"},
+		{"Daily Standup 2023-05-23", "Daily Standup 2023-05-24"},
+		{"Daily Standup 2023-05-23", "Daily Standup 2023-05-25"},
+		{"Meeting 20230523", "Meeting 20230524"},
+		{"Daily Standup 23.05.2023", "Daily Standup 24.05.2023"},
+		{"Quiet Harbor Lights take2", "Quiet Harbor Lights take1"},
+		{"Quiet Harbor Lights lesson2", "Quiet Harbor Lights lesson3"},
+		{"Quiet Harbor Lecture12", "Quiet Harbor Lecture13"},
+		{"Quiet Harbor Lights session12", "Quiet Harbor Lights session13"},
+		{"Quiet Harbor Lights cam2", "Quiet Harbor Lights cam3"},
+		{"Quiet Harbor Lights lesson2", "Quiet Harbor Lights lesson 3"},
+		{"Quiet Harbor Lights lesson 2", "Quiet Harbor Lights lesson3"},
+		{"Quiet Harbor 100k Subscribers", "Quiet Harbor 200k Subscribers"},
+		{"Quiet Harbor Lights 1 of 3", "Quiet Harbor Lights 3"},
+		{"Quiet Harbor (2019)", "Quiet Harbor 2"},
+		{"Quiet Harbor Lights [Bloopers]", "Quiet Harbor Lights"},
+		{"Quiet Harbor Lights [Evening Edition]", "Quiet Harbor Lights"},
+		{"The Final Quiet Harbor", "The Quiet Harbor"},
+		{"Quiet Harbor Lights b2b", "Quiet Harbor Lights"},
+		{"Greek Wedding Quiet Harbor", "Wedding Quiet Harbor"},
+		{"French Quiet Harbor Lights", "Quiet Harbor Lights"},
+		{"Quiet Harbor Lights Brazil", "Quiet Harbor Lights"},
+		{"Quiet Harbor Lights Large", "Quiet Harbor Lights"},
+		{"Quiet Harbor Lights Sample", "Quiet Harbor Lights"},
+	} {
+		ix := NewIndex([]SceneRef{{ID: "1", Stem: pair[1], Duration: mins(31, 5)}}, IndexOptions{})
+		if m := ix.Match(Subtitle{Stem: pair[0], Runtime: mins(31, 0)}, MatchOptions{}); m.Verdict == Confirmed {
+			t.Errorf("%q against %q: %v", pair[0], pair[1], m.Best().Explain())
+		}
+	}
+}
+
+// What tools and people add to a subtitle's name is no word of the title.
+func TestMatch_AddedWords(t *testing.T) {
+	ix := NewIndex([]SceneRef{{ID: "1", Stem: "Quiet Harbor Lights", Duration: mins(31, 5)}}, IndexOptions{})
+	for _, added := range []string{" English", " (English)", " - EN", " eng sub", " [English subtitles]", ".English.SDH", " HQ", " copy", "_fixed",
+		" remastered", ".mp4", " 4K 60fps", " (2019)", " 2023-05-23", " 23.05.2023",
+		" - Subtitles", "_1080p_6000k", " 1080", " whisper large-v3", " Brazilian Portuguese", " Latin Spanish", " [IHbjTmhYeRt]"} {
+		if m := ix.Match(Subtitle{Stem: "Quiet Harbor Lights" + added, Runtime: mins(31, 0)}, MatchOptions{}); m.Verdict != Confirmed {
+			t.Errorf("%q: %s %v", added, m.Verdict, m.Best().Explain())
+		}
+	}
+}
+
+func TestMatch_LibraryWordCounts(t *testing.T) {
+	picked := []SceneRef{{ID: "1", Stem: "Quiet Harbor Lantern Evening", Duration: mins(31, 5)}}
+	sub := Subtitle{Stem: "Quiet Harbor", Runtime: mins(31, 0)}
+	for want, with := range map[Verdict]map[string]int{
+		Likely:    {"quiet": 900, "harbor": 800},
+		Confirmed: {"quiet": 3, "harbor": 2},
+	} {
+		ix := NewIndex(picked, IndexOptions{Selected: true, Library: &WordCounts{Scenes: 10000, With: with}})
+		if m := ix.Match(sub, MatchOptions{}); m.Verdict != want {
+			t.Errorf("%v: %s %v, want %s", with, m.Verdict, m.Best().Explain(), want)
+		}
+	}
+}
+
+// The same video with a year, a counter or a letter written in one name only.
+func TestMatch_YearOnOneSide(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"Vitamin C", "Vitamin C (2019)"},
+		{"Plan B.en", "Plan B (2021)"},
+		{"Quiet Harbor Lights B", "Quiet Harbor Lights B (2019)"},
+		{"Blade II (2002)", "Blade 2"},
+		{"Quiet Harbor Part 2 (2019)", "Quiet Harbor 2"},
+		{"Quiet Harbor Lights 2 of 3", "Quiet Harbor Lights 2"},
+		{"Quiet Harbor Lights 2of3", "Quiet Harbor Lights Part 2"},
+		{"[Kumo] Quiet Harbor Lights", "Quiet Harbor Lights"},
+		{"Morning Yoga 23.05.2023", "Morning Yoga 2023-05-23"},
+		{"Morning Yoga 20230523", "Morning Yoga 23.05.2023"},
+	} {
+		for _, p := range [][2]string{pair, {pair[1], pair[0]}} {
+			if p[1] == "[Kumo] Quiet Harbor Lights" {
+				continue
+			}
+			ix := NewIndex([]SceneRef{{ID: "1", Stem: p[1], Duration: mins(31, 5)}}, IndexOptions{})
+			if m := ix.Match(Subtitle{Stem: p[0], Runtime: mins(31, 0)}, MatchOptions{}); m.Verdict != Confirmed {
+				t.Errorf("%q against %q: %s %v", p[0], p[1], m.Verdict, m.Best().Explain())
+			}
+		}
+	}
+}
+
+func TestMatch_NothingButANumber(t *testing.T) {
+	for _, pair := range [][2]string{{"DSC_0012", "DSC_0034"}, {"clip 1234", "clip 1235"}} {
+		ix := NewIndex([]SceneRef{{ID: "1", Stem: pair[1], Duration: mins(31, 5)}}, IndexOptions{})
+		if m := ix.Match(Subtitle{Stem: pair[0], Runtime: mins(31, 0)}, MatchOptions{}); m.Verdict != Ambiguous {
+			t.Errorf("%q against %q: %s", pair[0], pair[1], m.Verdict)
+		}
+	}
+}
+
+// One letter apart is a typing error, unless the library has both words.
+func TestMatch_TypingErrorOrWord(t *testing.T) {
+	scenes := []SceneRef{{ID: "1", Stem: "Quiet Desert Lights", Duration: mins(31, 5)}}
+	sub := Subtitle{Stem: "Quiet Desart Lights", Runtime: mins(31, 0)}
+	if m := NewIndex(scenes, IndexOptions{}).Match(sub, MatchOptions{}); m.Verdict != Confirmed {
+		t.Errorf("%s %v", m.Verdict, m.Best().Explain())
+	}
+	scenes = append(scenes, SceneRef{ID: "2", Stem: "Desart Meadow", Duration: mins(9, 0)})
+	if m := NewIndex(scenes, IndexOptions{}).Match(sub, MatchOptions{}); m.Verdict != Likely {
+		t.Errorf("%s %v", m.Verdict, m.Best().Explain())
+	}
+}
+
+func TestSubDate(t *testing.T) {
+	for stem, want := range map[string]string{
+		"Yoga 2023-05-23": "2023-05-23", "Yoga_20230523": "2023-05-23", "Yoga 23.05.2023": "2023-05-23",
+		"Yoga 11.06.2023": "", "Yoga 120230523": "", "Yoga 14.30.00": "",
+	} {
+		if got := subDate(stem); got != want {
+			t.Errorf("%q: %q, want %q", stem, got, want)
+		}
+	}
+}
+
+// In a library full of these words, only the exact name is enough. A year that one
+// name lacks does not make it another.
+func TestMatch_CommonWordsWithAYear(t *testing.T) {
+	scenes := []SceneRef{{ID: "x", Stem: "Quiet Harbor 2019", Duration: mins(31, 5)}, {ID: "y", Stem: "Velvet Quiet Harbor Lantern", Duration: mins(47, 5)}}
+	for i := range 600 {
+		scenes = append(scenes, SceneRef{ID: fmt.Sprint(i), Stem: fmt.Sprintf("Quiet Harbor %s", strings.Repeat(string(rune('a'+i%26)), 4+i/26)), Duration: mins(5, 0)})
+	}
+	ix := NewIndex(scenes, IndexOptions{})
+	for runtime, want := range map[time.Duration]Verdict{mins(31, 0): Confirmed, mins(47, 0): Likely} {
+		m := ix.Match(Subtitle{Stem: "Quiet Harbor", Runtime: runtime}, MatchOptions{})
+		if runtime == mins(47, 0) && m.Verdict == Confirmed || runtime == mins(31, 0) && m.Verdict != want {
+			t.Errorf("%v: %s %v", runtime, m.Verdict, m.Best().Explain())
+		}
+	}
+}
+
+func TestWordsAndNumbers(t *testing.T) {
+	for name, want := range map[string]string{
+		"Quiet Harbor 1080": "quiet harbor", "Quiet Harbor 2160": "quiet harbor", "Quiet Harbor 0012": "quiet harbor 12#",
+		"Side B 2019": "side b# 2019#", "Harbor v02": "harbor 2#", "Harbor 2 of 3": "harbor", "Harbor 2023-05-23 14.30": "harbor 14# 30#",
+	} {
+		if got := strings.Join(wordsAndNumbers(name), " "); got != want {
+			t.Errorf("%q: %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A caller that leaves a word out has not said that it is rare.
+func TestMatch_LibraryWithoutAWord(t *testing.T) {
+	scenes := []SceneRef{{ID: "x", Stem: "Quiet Harbor Lantern Evening", Duration: mins(31, 5)}}
+	for i := range 600 {
+		scenes = append(scenes, SceneRef{ID: fmt.Sprint(i), Stem: "Quiet Harbor " + strings.Repeat(string(rune('a'+i%26)), 4+i/26), Duration: mins(5, 0)})
+	}
+	ix := NewIndex(scenes, IndexOptions{Selected: true, Library: &WordCounts{Scenes: 700}})
+	if m := ix.Match(Subtitle{Stem: "Quiet Harbor", Runtime: mins(31, 0)}, MatchOptions{}); m.Verdict == Confirmed {
+		t.Errorf("%v", m.Best().Explain())
 	}
 }

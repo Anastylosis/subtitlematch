@@ -14,9 +14,9 @@
 | `SceneRef.HasCaption` | gone; it did nothing |
 | `F1`, `Overlap`, `StripNoise`, `Vocab.IsCreator`, `Vocab.Split` | gone; nothing used them outside this package |
 
-Set `IndexOptions.Selected` when the scenes come from a search for the subtitle's
-words, and `Subtitle.VideoLength` instead of `Runtime` when what you have is the length
-of a video.
+Set `IndexOptions.Selected`, and `Library` if you can, when the scenes come from a
+search for the subtitle's words, and `Subtitle.VideoLength` instead of `Runtime` when
+what you have is the length of a video.
 
 ## Stored tokens and codes
 

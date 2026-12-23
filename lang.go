@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -24,10 +27,11 @@ import (
 // or several.
 var ErrUnknownLanguage = errors.New("subtitlematch: unknown language")
 
-// DetectLanguage returns an ISO-639-1 code for a subtitle's text, plus a
-// confidence margin over the runner-up. The error is ErrUnknownLanguage when no
-// language could be told with any confidence, a near-tie included, since a missing
-// tag is better than a wrong one. Otherwise it is the one that stopped the reading.
+// DetectLanguage returns an ISO-639-1 code for a subtitle's text. The confidence is
+// how far the next best language is behind, from 0.1 to 1, and 1 when the script or
+// its letters settle it. The error is ErrUnknownLanguage when no language could be
+// told, a near-tie included, since a missing tag is better than a wrong one.
+// Otherwise it is the one that stopped the reading.
 //
 // Script is checked first: CJK, Hangul and Cyrillic do not need word
 // statistics.
@@ -77,6 +81,11 @@ const (
 	// minDistinct is how many different ones of them it needs. One repeated word
 	// ("come", "no") belongs to several languages.
 	minDistinct = 3
+	// minOwn is how many of those no other list has.
+	minOwn = 2
+	// maxOther is how many words only the other list has there may be, for each that
+	// only the best one has. With more, the text is in two languages.
+	maxOther = 0.5
 	// minMargin is the lead over the runner-up, as a share of the best score.
 	minMargin = 0.1
 	// minScript is the share of letters a script needs, so that a translator's
@@ -84,37 +93,110 @@ const (
 	minScript = 0.2
 )
 
+// interjections are the same in too many languages, and some subtitles have little
+// else. "Oh. Oh. No. Oh." is no English.
+var interjections = wordSet(`oh ooh ah aah uh um hm hmm mm mmm mhm ha haha hey hi hello
+	eh ey ay aw ow wow ok okay no bye baby god`)
+
+// listed has the words of languageWords as sets, listOrder their languages in a
+// fixed order, and telling the words only one of the lists has.
+var (
+	listed    = map[string]map[string]bool{}
+	listOrder = sortedLanguages()
+	telling   = map[string]bool{}
+)
+
+func sortedLanguages() []string {
+	lists := map[string]int{}
+	var out []string
+	for l, set := range languageWords {
+		out = append(out, l)
+		listed[l] = listSet(set)
+		for w := range listed[l] {
+			lists[w]++
+		}
+	}
+	for w, n := range lists {
+		if n == 1 {
+			telling[w] = true
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // detectWords tells languages in the Latin script apart by their most frequent
 // words. It returns nothing when unsure.
-func detectWords(text string) (lang string, margin float64) {
-	words := tokenizeWords(text)
-	if len(words) < minWords {
+func detectWords(text string) (lang string, confidence float64) {
+	counts := map[string]int{}
+	words := 0
+	for _, w := range tokenizeWords(text) {
+		if !interjections[w] {
+			counts[w]++
+			words++
+		}
+	}
+	if words < minWords {
 		return "", 0
 	}
-	counts := map[string]int{}
-	for _, w := range words {
-		counts[w]++
-	}
-	var best, second float64
-	var distinct int
-	for l, set := range languageWords {
-		var hits, different int
-		for _, w := range set {
-			if n := counts[w]; n > 0 {
-				hits += n
-				different++
+	// A word said again and again counts less each time. In order, since a sum of
+	// fractions depends on it.
+	weight := func(w string) float64 { return math.Sqrt(float64(counts[w])) }
+	said := slices.Sorted(maps.Keys(counts))
+	total := 0.0
+	hits := map[string]float64{}
+	for _, w := range said {
+		total += weight(w)
+		for _, l := range listOrder {
+			if listed[l][w] {
+				hits[l] += weight(w)
 			}
 		}
-		if s := float64(hits) / float64(len(words)); s > best {
-			second, best, lang, distinct = best, s, l, different
+	}
+	var best, second float64
+	for _, l := range listOrder {
+		if s := hits[l] / total; s > best {
+			second, best, lang = best, s, l
 		} else if s > second {
 			second = s
 		}
 	}
-	if best < minShare || distinct < minDistinct || best-second < minMargin*best || neighbours[lang] {
+	distinct, own := 0, 0
+	for _, w := range said {
+		if listed[lang][w] {
+			distinct++
+			if telling[w] {
+				own++
+			}
+		}
+	}
+	confidence = 1 - second/best
+	if best < minShare || distinct < minDistinct || own < minOwn || confidence < minMargin || neighbours[lang] {
 		return "", 0
 	}
-	return lang, best - second
+	for _, l := range listOrder {
+		// Counted twice: near relatives share most words, so few are in one list
+		// only, and few of an inflected language's words are in a list at all.
+		var here, there, ownHere, ownThere float64
+		for _, w := range said {
+			switch {
+			case listed[lang][w] && !listed[l][w]:
+				here += weight(w)
+				if telling[w] {
+					ownHere += weight(w)
+				}
+			case listed[l][w] && !listed[lang][w]:
+				there += weight(w)
+				if telling[w] {
+					ownThere += weight(w)
+				}
+			}
+		}
+		if there > maxOther*here || ownThere > maxOther*ownHere {
+			return "", 0
+		}
+	}
+	return lang, confidence
 }
 
 // detectScript identifies languages by writing system. found with an empty
@@ -145,6 +227,7 @@ func detectScript(text string) (lang string, found bool) {
 			greek++
 		case unicode.Is(unicode.Hebrew, r):
 			hebrew++
+			seen[r]++
 		case unicode.Is(unicode.Thai, r):
 			thai++
 		}
@@ -167,6 +250,10 @@ func detectScript(text string) (lang string, found bool) {
 	case enough(greek):
 		return "el", true
 	case enough(hebrew):
+		// Yiddish writes its vowels: with double letters and many alefs.
+		if n := strings.Count(text, "וו") + strings.Count(text, "יי") + strings.Count(text, "ײ") + strings.Count(text, "װ"); n*25 > hebrew && seen['א']*11 > hebrew {
+			return "", true
+		}
 		return "he", true
 	case enough(thai):
 		return "th", true
@@ -184,15 +271,18 @@ func cyrillicLanguage(seen map[rune]int, total int) string {
 	}
 	ukrainian, russian := count("іїєґ"), count("ыэё")
 	switch {
-	// Belarusian, Macedonian, Serbian.
-	case count("ўјљњѓќџћђѕ")*200 > total:
+	// Belarusian, Macedonian, Serbian, Kazakh, Kyrgyz, Mongolian, Tatar, Tajik.
+	case count("ўјљњѓќџћђѕәғқңөүұһӣӯҳҷ")*200 > total:
 		return ""
-	case ukrainian > russian:
+	// Only Belarusian has letters of both.
+	case min(ukrainian, russian)*10 > max(ukrainian, russian):
+		return ""
+	case ukrainian > russian && ukrainian >= 2:
 		return "uk"
-	case russian > 0:
+	case russian > ukrainian && russian >= 2:
 		return "ru"
 	// Bulgarian has it in the place of a vowel, Russian hardly ever.
-	case seen['ъ']*150 > total:
+	case seen['ъ']*150 > total && russian == 0:
 		return "bg"
 	}
 	return ""
@@ -205,8 +295,12 @@ func arabicLanguage(seen map[rune]int, total int) string {
 		return ""
 	case (seen['پ']+seen['چ']+seen['ژ']+seen['گ']+seen['ی'])*50 > total:
 		return "fa"
+	// Arabic has these all the time. Persian in an old encoding may show none of
+	// the letters above.
+	case (seen['ة']+seen['ى']+seen['أ']+seen['إ'])*100 > total:
+		return "ar"
 	}
-	return "ar"
+	return ""
 }
 
 var (

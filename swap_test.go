@@ -26,10 +26,10 @@ func TestSwappedWord(t *testing.T) {
 		{"harbor lantern quiet", "quiet lantern harbor", false},
 		{"", "quiet harbor", false},
 	} {
-		if got := swappedWord(strings.Fields(tc.a), strings.Fields(tc.b)); got != tc.want {
+		if got := new(Index).swappedWord(strings.Fields(tc.a), strings.Fields(tc.b), false); got != tc.want {
 			t.Errorf("swappedWord(%q, %q) = %v", tc.a, tc.b, got)
 		}
-		if got := swappedWord(strings.Fields(tc.b), strings.Fields(tc.a)); got != tc.want {
+		if got := new(Index).swappedWord(strings.Fields(tc.b), strings.Fields(tc.a), false); got != tc.want {
 			t.Errorf("swappedWord(%q, %q) = %v", tc.b, tc.a, got)
 		}
 	}

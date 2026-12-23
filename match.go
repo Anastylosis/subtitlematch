@@ -36,6 +36,11 @@ type SceneRef struct {
 	// Basename stem of that file, without extension.
 	Stem     string
 	Duration time.Duration
+}
+
+// entry is a scene and what NewIndex reads from it.
+type entry struct {
+	SceneRef
 
 	// tokens is every meaningful word from filename, title, studio and cast.
 	// It drives candidate lookup; creator holds the handles split out of it.
@@ -52,6 +57,7 @@ type SceneRef struct {
 	stemKey string
 	date    time.Time
 	dateOK  bool
+	inName  string // the date in the filename
 	numbers numbers
 	// folders are the names a folder can have to point at this scene's
 	// creators: its studio and performers, squashed.
@@ -100,9 +106,10 @@ type Candidate struct {
 	// Reasons explains the score in human terms, for the report.
 	Reasons []Reason
 
+	entry     *entry
 	fit       float64 // RuntimeFit, when both runtimes are known
 	endsEarly bool    // no agreement, but it covers half of the video
-	onlyDate  bool    // the date is all that could tell, and it disagrees
+	nameless  bool    // a date or a number is all that could tell, and it disagrees
 }
 
 // length is what is compared with a scene's duration.
@@ -130,13 +137,14 @@ func (m Match) Best() *Candidate {
 
 // Index holds a preprocessed library for repeated matching.
 type Index struct {
-	scenes  []SceneRef
+	scenes  []entry
 	byCode  map[string][]int
 	byToken map[string][]int
 	byStem  map[string][]int
 	vocab   *Vocab
 
 	selected bool            // see IndexOptions
+	library  *WordCounts     // see IndexOptions
 	ordinary map[string]bool // see findOrdinary
 	oneName  map[string]bool // see countNames
 	// byCreator counts the scenes of each studio and performer.
@@ -150,8 +158,20 @@ type IndexOptions struct {
 	Vocab *Vocab
 	// Selected means the scenes were already picked for the subtitle, by its
 	// words for example. How often a word occurs among them then says nothing
-	// about how rare it is, and is not used.
+	// about how rare it is, and is not used. Set Library instead when you can.
 	Selected bool
+	// Library says how common words are in all of the library, for scenes that
+	// were picked from it.
+	Library *WordCounts
+}
+
+// WordCounts is how often words occur in a library.
+type WordCounts struct {
+	// Scenes is the size of the library.
+	Scenes int
+	// With has the number of scenes for each of the subtitle's Tokens. One that is
+	// missing is counted among the scenes of the Index.
+	With map[string]int
 }
 
 // MatchOptions changes how one subtitle is matched. The zero value works.
@@ -169,16 +189,19 @@ const tokenDFCap = 4000
 // goroutines at once.
 func NewIndex(scenes []SceneRef, opts IndexOptions) *Index {
 	idx := &Index{
-		scenes:  make([]SceneRef, len(scenes)),
+		scenes:  make([]entry, len(scenes)),
 		byCode:  map[string][]int{},
 		byToken: map[string][]int{},
 		byStem:  map[string][]int{},
 		vocab:   opts.Vocab,
 
 		selected:  opts.Selected,
+		library:   opts.Library,
 		byCreator: map[string]int{},
 	}
-	copy(idx.scenes, scenes)
+	for i := range scenes {
+		idx.scenes[i].SceneRef = scenes[i]
+	}
 	type field struct {
 		stripped string
 		tokens   map[string]bool
@@ -230,8 +253,9 @@ func NewIndex(scenes []SceneRef, opts IndexOptions) *Index {
 		}
 		s.titleContent, _ = withoutNames(s.titleContent, s.names)
 		s.stemContent, _ = withoutNames(s.stemContent, s.names)
+		s.inName = subDate(s.Stem)
 		if s.date, s.dateOK = parseDate(s.Date); !s.dateOK {
-			s.date, s.dateOK = parseDate(subDate(s.Stem))
+			s.date, s.dateOK = parseDate(s.inName)
 		}
 		s.numbers = nameNumbers(s.Stem, s.Title)
 		if s.stemKey = stemKey(s.Stem); s.stemKey != "" {
@@ -289,16 +313,17 @@ func (ix *Index) Match(sub Subtitle, opts MatchOptions) Match {
 	// Metadata wins over the filename guess: most libraries have no date in
 	// their filenames at all, so a caller-supplied date is the common case
 	// this exists for.
+	inName := subDate(sub.Stem)
 	subDateT, subDateOK := parseDate(sub.Date)
 	if !subDateOK {
-		subDateT, subDateOK = parseDate(subDate(sub.Stem))
+		subDateT, subDateOK = parseDate(inName)
 	}
 
 	scores := map[int]*Candidate{}
 	get := func(i int) *Candidate {
 		c, ok := scores[i]
 		if !ok {
-			c = &Candidate{Scene: ix.scenes[i]}
+			c = &Candidate{Scene: ix.scenes[i].SceneRef, entry: &ix.scenes[i]}
 			scores[i] = c
 		}
 		return c
@@ -377,7 +402,7 @@ func (ix *Index) Match(sub Subtitle, opts MatchOptions) Match {
 		}
 		c.scoreRuntime(sub, sc.Duration)
 		if subDateOK && sc.dateOK {
-			c.scoreDate(subDateT, sc.date)
+			c.scoreDate(subDateT, sc.date, inName != "" && sc.inName != "" && inName != sc.inName)
 		}
 	}
 
@@ -459,7 +484,7 @@ func rank(scores map[int]*Candidate) []Candidate {
 // title or filename, whichever is closer, for swappedWord. A creator that both
 // name is left out; one that only the scene names stays, because "Molly's First
 // Lesson" is not "Emma's First Lesson".
-func sideBySide(stem string, content map[string]bool, s *SceneRef) (sub, scene []string) {
+func sideBySide(stem string, content map[string]bool, s *entry) (sub, scene []string) {
 	name := s.Title
 	if f1(content, s.stemContent) > f1(content, s.titleContent) {
 		name = s.Stem
@@ -478,18 +503,18 @@ func sideBySide(stem string, content map[string]bool, s *SceneRef) (sub, scene [
 
 // compareWords looks at the winner's words more closely than a similarity can.
 func (ix *Index) compareWords(c *Candidate, stem string, content map[string]bool) {
-	rest, _ := withoutNames(content, c.Scene.names)
-	sub, scene := sideBySide(stem, rest, &c.Scene)
-	if swappedWord(sub, scene) {
+	rest, _ := withoutNames(content, c.entry.names)
+	sub, scene := sideBySide(stem, rest, c.entry)
+	swapped := ix.swappedWord(sub, scene, c.Has(ReasonNumber))
+	if swapped {
 		c.because(ReasonWordDiffers, "another word in one place")
 	}
-	if ix.extraWord(sub, scene, c.Scene.tokens) {
+	if ix.extraWord(sub, scene, stem, c.entry.tokens) {
 		c.because(ReasonExtraWord, "word not in the video's name")
 	}
-	if c.Has(ReasonDateMismatch) && len(rest) < 2 {
-		c.onlyDate = true
-	}
-	filler := func(w string) bool { return fillers[w] }
+	c.nameless = len(rest) < 2 && (swapped || c.Has(ReasonDateMismatch))
+	// The year of a release is often in one of the names only.
+	filler := func(w string) bool { return fillers[w] || yearNumberRe.MatchString(w) }
 	same := slices.Equal(slices.DeleteFunc(sub, filler), slices.DeleteFunc(scene, filler))
 	if c.NameSim > 0 && !same && ix.commonWords(c, rest) {
 		c.because(ReasonCommonWords, "common words only")
@@ -520,19 +545,25 @@ func (c *Candidate) scoreRuntime(s Subtitle, scene time.Duration) {
 }
 
 // scoreDate compares two dates that are known. One that cannot be parsed counts
-// as absent, never as a mismatch.
-func (c *Candidate) scoreDate(sub, scene time.Time) {
+// as absent, never as a mismatch. twoNames says that both filenames have a date,
+// and not the same.
+func (c *Candidate) scoreDate(sub, scene time.Time, twoNames bool) {
 	delta := scene.Sub(sub)
 	if delta < 0 {
 		delta = -delta
 	}
-	if delta <= 2*24*time.Hour {
+	switch {
+	case delta <= 2*24*time.Hour && twoNames && delta > 0:
+		// Two filenames of one video have one date, and a daily show another
+		// video for each.
+		c.because(ReasonDateMismatch, "date mismatch "+sub.Format("2006-01-02")+" vs "+scene.Format("2006-01-02"))
+	case delta <= 2*24*time.Hour:
 		// Scrapers and studios disagree on release vs. publish day,
 		// so a day or two of skew is tolerated rather than treated
 		// as evidence against the pairing.
 		c.Score += 25
 		c.because(ReasonDate, "date "+sub.Format("2006-01-02"))
-	} else {
+	default:
 		// Enough to outrank a runtime coincidence (+45 max) but not
 		// a code or exact-filename hard ID (+60/+100).
 		c.Score -= 40
@@ -588,7 +619,7 @@ func startsWithAny(handles, names map[string]bool) bool {
 // otherWords reports that a subtitle and a scene sharing a code have titles with
 // next to nothing in common, as two events with one number do. A title in
 // another script cannot be compared.
-func otherWords(sub map[string]bool, codes map[string]strength, sc *SceneRef) bool {
+func otherWords(sub map[string]bool, codes map[string]strength, sc *entry) bool {
 	bare := func(words map[string]bool) map[string]bool {
 		out := map[string]bool{}
 		for w := range words {
@@ -692,7 +723,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 
 	verdict := func() Verdict {
 		switch {
-		case gap < 15, top.Has(ReasonDifferentCode, ReasonDifferentNumber), top.onlyDate && !hardID:
+		case gap < 15, top.Has(ReasonDifferentCode, ReasonDifferentNumber), top.nameless && !hardID:
 			return Ambiguous
 		case betterRival(top, ranked[1:], hardID, runtimeKnown && !runtimeAgrees):
 			return Ambiguous
@@ -708,7 +739,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 		case !identified || top.Score < 45:
 			return Ambiguous
 		case runtimeKnown && !runtimeAgrees, !hardID && top.NameSim < 0.6, shortName && !runtimeAgrees,
-			!hardID && top.doubtfulName() && !top.Has(ReasonDate):
+			!hardID && top.doubtfulName():
 			return Likely
 		case top.Score >= 90 && gap >= 20, runtimeAgrees && top.Score >= 60:
 			return Confirmed
@@ -742,7 +773,9 @@ func betterRival(top Candidate, rivals []Candidate, hardID, noRuntime bool) bool
 	return false
 }
 
-// doubtfulName reports a name that agrees by its measure only.
+// doubtfulName reports a name that agrees by its measure only. An agreeing date
+// makes up for it, but not for another word: a studio can publish two on one day.
 func (c Candidate) doubtfulName() bool {
-	return c.Has(ReasonWordDiffers, ReasonExtraWord, ReasonCommonWords) || c.Has(ReasonExtraCode) && c.NameSim < 0.9
+	return c.Has(ReasonWordDiffers) || !c.Has(ReasonDate) &&
+		(c.Has(ReasonExtraWord, ReasonCommonWords) || c.Has(ReasonExtraCode) && c.NameSim < 0.9)
 }

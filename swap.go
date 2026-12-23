@@ -2,6 +2,7 @@ package subtitlematch
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -10,21 +11,43 @@ import (
 var fillers = wordSet(`full video movie film clip scene official original uncut
 	uncensored extended edit version sub subs subbed subtitled web`)
 
+// fileWords are more of the kind that only an extra word is checked for. In the
+// place of another word they may be part of a title.
+var fileWords = wordSet(`subtitle subtitles caption captions srt vtt ass copy fixed
+	hq lq remastered restored track auto generated whisper
+	mp4 mkv avi wmv mov webm`)
+
+// besideLanguage are words that need a language or "whisper" next to them.
+var besideLanguage = wordSet("latin america brazil traditional simplified full forced cc large medium small")
+
+var (
+	// "[Kumo] Quiet Harbor": a site or a release group.
+	siteRe       = regexp.MustCompile(`^\s*\[[^\[\]]*\]`)
+	yearNumberRe = regexp.MustCompile(`^(19|20)\d\d#$`)
+	// "session12".
+	stuckNumberRe = regexp.MustCompile(`^([a-z]{3,})(\d{1,3})$`)
+)
+
 // swappedWord reports that one name has a word in the place where the other has
 // a different one: "Quiet Harbor Morning" and "Quiet Harbor Evening". Words that
 // are only added or left out are fine, and so are two spellings of one name.
-func swappedWord(a, b []string) bool {
-	extra := func(words []string, moved map[string]bool) (word, number string) {
+//
+// A year clashes with another year. The other name rarely has it, so it is no
+// other number where the two agree on one (sameNumber).
+func (ix *Index) swappedWord(a, b []string, sameNumber bool) bool {
+	extra := func(words []string, moved map[string]bool) (word, number, year string) {
 		for _, w := range words {
 			switch {
 			case moved[w] || fillers[w] || isHandle(w):
+			case sameNumber && yearNumberRe.MatchString(w):
+				year += w
 			case strings.HasSuffix(w, "#"):
 				number += w
 			default:
 				word += w
 			}
 		}
-		return word, number
+		return word, number, year
 	}
 	pairs := align(a, b)
 	restA, restB := map[string]bool{}, map[string]bool{}
@@ -34,24 +57,67 @@ func swappedWord(a, b []string) bool {
 		return false
 	})
 	return between(pairs, a, b, func(a, b []string) bool {
-		wordA, numberA := extra(a, restB)
-		wordB, numberB := extra(b, restA)
-		return wordA != "" && wordB != "" && !alike(wordA, wordB) ||
-			numberA != "" && numberB != ""
+		wordA, numberA, yearA := extra(a, restB)
+		wordB, numberB, yearB := extra(b, restA)
+		return wordA != "" && wordB != "" && !ix.sameWord(wordA, wordB) ||
+			numberA != "" && numberB != "" || yearA != "" && yearB != "" || stuckNumbers(a, b)
 	})
+}
+
+// stuckNumbers finds "session12" where the other name has "session13" or
+// "session 13".
+func stuckNumbers(a, b []string) bool {
+	numbered := func(words []string) map[string]string {
+		out := map[string]string{}
+		for i, w := range words {
+			if i+1 < len(words) && len(words[i+1]) <= 4 && strings.HasSuffix(words[i+1], "#") {
+				w += strings.TrimSuffix(words[i+1], "#")
+			}
+			if m := stuckNumberRe.FindStringSubmatch(w); m != nil {
+				out[m[1]] = strings.TrimLeft(m[2], "0")
+			}
+		}
+		return out
+	}
+	given := numbered(a)
+	for word, n := range numbered(b) {
+		if other, ok := given[word]; ok && other != n {
+			return true
+		}
+	}
+	return false
 }
 
 // extraWord reports that a subtitle's name has a word the scene's lacks: its own
 // video may be another one, that is missing here. The other way round is common,
 // since people shorten names, and proves nothing.
-func (ix *Index) extraWord(sub, scene []string, all map[string]bool) bool {
+func (ix *Index) extraWord(sub, scene []string, stem string, all map[string]bool) bool {
 	given := listSet(scene)
-	return slices.ContainsFunc(sub, func(w string) bool {
-		if given[w] || all[w] || fillers[w] || isHandle(w) || strings.HasSuffix(w, "#") || ix.vocab.isCreator(w) {
-			return false
+	stem = cutLong(stem)
+	maps.Copy(given, listSet(wordsAndNumbers(siteRe.FindString(stem))))
+	if m := idBracketRe.FindStringSubmatch(stem); m != nil && innerCapitalRe.MatchString(m[1]) {
+		maps.Copy(given, listSet(wordsAndNumbers(m[1])))
+	}
+	known := func(w string) bool {
+		return given[w] || all[w] || slices.ContainsFunc(scene, func(v string) bool { return alike(w, v) })
+	}
+	// What describes the file stands behind the title: "French Harbor" is one.
+	title := 0
+	for i, w := range sub {
+		if known(w) {
+			title = i
 		}
-		return !slices.ContainsFunc(scene, func(v string) bool { return alike(w, v) })
+	}
+	language := strings.Contains(strings.ToLower(stem), "whisper") || slices.ContainsFunc(sub[title:], func(w string) bool {
+		return sureLangs[w] || languageNames[w] && !besideLanguage[w]
 	})
+	for i, w := range sub {
+		aboutFile := i > title && (fileWords[w] || sureLangs[w] || languageNames[w] && !besideLanguage[w] || language && besideLanguage[w])
+		if !known(w) && !aboutFile && !fillers[w] && !isHandle(w) && !strings.HasSuffix(w, "#") && !ix.vocab.isCreator(w) {
+			return true
+		}
+	}
+	return false
 }
 
 // between calls f with what stands between the pairs of align, until f is true.
@@ -97,9 +163,21 @@ func align(a, b []string) (pairs [][2]int) {
 	return pairs
 }
 
+// sameWord is alike, without a changed letter between words that both occur in
+// the library: "Walk" and "Talk" are no typing error.
+func (ix *Index) sameWord(a, b string) bool {
+	if !alike(a, b) {
+		return false
+	}
+	return len([]rune(a)) != len([]rune(b)) || len(ix.byToken[a]) == 0 || len(ix.byToken[b]) == 0
+}
+
 // alike reports two spellings of one word or name: a common start of most of the
 // shorter one ("riverstonexxx", "riverstone"), or a typing error.
 func alike(a, b string) bool {
+	if stuckNumbers([]string{a}, []string{b}) {
+		return false
+	}
 	x, y := []rune(a), []rune(b)
 	if len(x) > len(y) {
 		x, y = y, x
@@ -111,8 +189,9 @@ func alike(a, b string) bool {
 	if same >= 4 && same*4 >= len(x)*3 {
 		return true
 	}
-	// One letter wrong, missing, extra or two swapped, in a word long enough.
-	if len(x) < 5 || len(y)-len(x) > 1 {
+	// One letter wrong, missing, extra or two swapped, in a word long enough. A
+	// wrong first letter makes another word more often: "Lights", "Nights".
+	if len(x) < 5 || same == 0 && len(x) == len(y) || len(y)-len(x) > 1 {
 		return false
 	}
 	restX, restY := x[same:], y[same:]
@@ -131,15 +210,20 @@ func listSet(words []string) map[string]bool {
 	return out
 }
 
-// wordsAndNumbers are the words of a name in order, and its short numbers, which
-// Tokens leaves out: "Quiet Harbor 5 Paper Boats" is not number 6.
+// wordsAndNumbers are the words of a name in order, and its numbers, which Tokens
+// leaves out: "Quiet Harbor 5 Paper Boats" is not number 6. So are a version and
+// a letter at the end: "v2", "Side B".
 func wordsAndNumbers(name string) []string {
-	s := anyDateRe.ReplaceAllString(stripTail(name), " ")
+	s := cutDates(stripTail(name))
 	var out []string
+	last := ""
 	for _, w := range words(stripTags(cutNumbers(s))) {
-		if isAllDigits(w) {
-			if len(w) <= 3 && !lineCounts[w] {
-				out = append(out, strings.TrimLeft(w, "0")+"#")
+		if !noiseWords[w] && !noiseWordRe.MatchString(w) && !yearNumberRe.MatchString(w+"#") {
+			last = w
+		}
+		if number := strings.TrimPrefix(w, "v"); isAllDigits(number) {
+			if !lineCounts[number] {
+				out = append(out, strings.TrimLeft(number, "0")+"#")
 			}
 			continue
 		}
@@ -147,11 +231,19 @@ func wordsAndNumbers(name string) []string {
 			out = append(out, w)
 		}
 	}
+	if len(last) == 1 && isLetter(last[0]) {
+		// In front of a year.
+		at := len(out)
+		for at > 0 && yearNumberRe.MatchString(out[at-1]) {
+			at--
+		}
+		out = slices.Insert(out, at, last+"#")
+	}
 	return out
 }
 
 // isHandle reports what only an account name looks like. An unknown one in front
 // of a title takes no word's place.
 func isHandle(w string) bool {
-	return isASCII(w) && (len(w) >= 14 || isDigitIn(w) && !strings.HasSuffix(w, "#"))
+	return isASCII(w) && (len(w) >= 14 || len(w) >= 6 && isDigitIn(w) && !strings.HasSuffix(w, "#"))
 }

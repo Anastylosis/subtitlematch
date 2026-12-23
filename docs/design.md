@@ -74,7 +74,7 @@ short: a cut-off one could agree with the wrong, shorter video.
 "Quiet Harbor Part 1" and "Part 3" have the same words, often the same cast and
 much the same length. Numbers are kept out of title similarity, where they would
 be noise, and compared by kind instead: part, volume, chapter, season, episode,
-disc, half of a code (`QZX-123A`), or a bare number closing the name, opening it
+disc, half of a code (`QZX-123A`, `QZX-123-B`), or a bare number closing the name, opening it
 (`05 - Title`) or standing between dashes. A bare number is compared with an
 episode or part when the other name has only that. A different number means
 another video of the series, so the verdict is never better than `Ambiguous`.
@@ -94,13 +94,14 @@ library with hundreds of titles about a quiet harbor, some scene is bound to sha
 those two words. So the matcher works out how many scenes would share the same words
 by accident, from how often each word occurs. Above two, the verdict is `Likely` at
 best (`ReasonCommonWords`). An agreeing episode number makes an accident
-ten times rarer, and so does a creator, unless much of the library is theirs. Names that agree in every word are not doubted.
+ten times rarer, and so does a creator, unless much of the library is theirs. Names that agree in every
+word are not doubted.
 
-This needs the whole library: below 500 scenes, or with `IndexOptions.Selected`, it is
-off. On 2,500 generated scenes, titles that differ by one word from the subtitle's
+This needs the whole library, or its counts in `IndexOptions.Library`. Below 500 scenes,
+or with `IndexOptions.Selected` alone, it is off. On 2,500 generated scenes, titles that differ by one word from the subtitle's
 were wrongly confirmed 66 times in 191 when the runtime agreed as well. With this and
 the rules for swapped and extra words below it is 7, 5 of them videos with the very same
-name. It cost 57 of 1,940 right confirmations, which became `Likely`.
+name. It cost 54 of 1,940 right confirmations, which became `Likely`.
 
 A code that only the subtitle has counts against a partly matching name in the same
 way: `QZX-114 Velvet Orchard Compass` is probably not `Velvet Compass`.
@@ -113,12 +114,14 @@ agreement alone will eventually produce a false positive at scale. The scene
 date is what breaks that tie when it is available.
 
 `Subtitle.Date` (YYYY-MM-DD) is optional. Most libraries carry no date in
-their filenames at all — `subDate(sub.Stem)` only ever fires for one dated
-naming convention — so a caller with a date from anywhere else (a media
+their filenames at all, and only `2023-05-23`, `20230523` and `23.05.2023` (with a day
+above the 12th, or it could be the month) are read from one, so a caller with a date from anywhere else (a media
 manager, a fingerprint database) should set the field explicitly rather than
 rely on the filename fallback.
 
-Agreement within **2 days** scores the same +25 as before; anything wider
+Agreement within **2 days** scores +25, unless both filenames have a date and they
+differ: a daily show has another video for each, so that is a mismatch without the
+penalty. Anything wider
 scores **−40**, enough to outrank a runtime coincidence (+45 max) but not a
 hard identification (a code at +60 or an exact filename at +100). The
 tolerance exists because scrapers and studios routinely disagree by a day or
@@ -202,7 +205,7 @@ keeps personal names out of committed source.
 **Creator words are not discarded.** Some aliases are ordinary words — for
 example *Molly* or *Vanity* — and dropping them would destroy
 genuine title words like "Molly Catches Her Step-Son". Instead every name splits
-into two token sets, applied identically to subtitles and scenes:
+into two token sets. For a subtitle any known creator counts, for a scene its own:
 
 | set | meaning | use |
 |---|---|---|
@@ -308,19 +311,24 @@ candidates the caller asked for:
 A date that disagrees turns `Confirmed` into `Likely`. So do a number that only
 the subtitle has and a shared code between two unlike titles.
 
-A word swapped for another in the same place holds a match back too, unless a code,
-the exact name or the date agrees. `Quiet Harbor Morning` shares two words of three
+A word swapped for another in the same place holds a match back too, unless a code or
+the exact name agrees. The date is not enough: a studio can publish two videos on one
+day. `Quiet Harbor Morning` shares two words of three
 with `Quiet Harbor Evening`, and episodes of a show often have one length. The names
 are laid side by side in order. A word that only the subtitle has counts too
-(`Tai-Chi` is not `Tai`): its own video may be missing. Spelling variants, creator handles and words such as `full video`
-do not count. Numbers inside a title are compared the same way, and a performer's name
+(`Tai-Chi` is not `Tai`): its own video may be missing. Spelling variants, creator handles, and what
+people and tools add (`[Site]` in front, `full video`, `English`, `HQ` behind the title)
+do not count. `French Harbor` is a title, `Harbor French` a language. A year counts
+against another year only, when the two agree on a number. A changed
+letter is a variant only when it is not the first and the library does not have both
+words. Numbers inside a title are compared the same way, and a performer's name
 that is part of the title counts as a word: `Molly's First Lesson` is not
 `Emma's First Lesson`. Looking only at which words each side lacks was tried first and
 turned ten of 44 right matches of a real library into `Likely`, all of them over a
 handle in front of the title.
 
-A date that disagrees when the names share one word at most (`Riverstone_2023_05_23`)
-leaves nothing to go by: `Ambiguous`.
+A date or number that disagrees when the names share one word at most
+(`Riverstone_2023_05_23`, `DSC_0012`) leaves nothing to go by: `Ambiguous`.
 
 `Part 3` and `S01E03` are not the same number.
 
@@ -334,16 +342,26 @@ turned ten of 44 right matches of a real library into `Likely`.
 
 A media manager takes the language from the filename, so a wrong one is worse than
 none. Scripts settle most of it, and letters that only some languages have the rest
-(`ї`, `ъ`, `پ`). For the Latin script the share of each language's 60 or so most
-frequent words is compared. They were counted in half of the sentences of
+(`ї`, `ъ`, `پ`). For the Latin script the share of each language's 120
+most frequent words is compared. They were counted in half of the sentences of
 [Tatoeba](https://tatoeba.org) and tried on the other half. Of 300 samples per
-language with 60 lines each, all came out right or unknown, and 96% or more right;
-with 12 lines at least 80%, Danish, Norwegian, Indonesian and Turkish being the hard
-ones.
+language with 60 lines each, all came out right or unknown, and 99% or
+more right, Indonesian 94% since Malay is so close; with 12 lines 92%, Danish 82% and
+Indonesian 71%.
+
+Exclamations are left out, because "Oh. Oh. No. Oh." is no English, and a word that is
+said again and again counts less each time. At least two different words have to be
+from no other list. When another language has half as many words of its own in it, the
+text is in two languages, and unknown. A few foreign lines in an English film leave it
+English. Half and half with English came out unknown in most samples, but languages with many
+word endings were still called English: Slovak in about half, Czech, Hungarian, Finnish,
+Polish and Turkish in 10 to 40 of 100.
 
 Languages it does not report, such as Catalan, Croatian or Estonian, have lists too.
 Without them Catalan passed for Spanish and Afrikaans for Dutch.
 
 Files that are not UTF-8 are read with each of the older encodings that fit. The right
-one gives a text made of its script's frequent letters, a wrong one of rare letters.
-Shift-JIS, EUC-JP, GBK, Big5, EUC-KR, KOI8-R and Windows 874 and 1250 to 1256 are known.
+one gives a text made of its script's frequent letters, a wrong one of rare letters, of
+boxes, or of words that change script in the middle.
+Shift-JIS, EUC-JP, GBK, Big5, EUC-KR, KOI8, ISO 8859-5 and
+the code pages 866, 874, 1250 to 1256 and 1258 are known.
