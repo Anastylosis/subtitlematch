@@ -4,6 +4,37 @@ What changed in each release of subtitlematch, newest first. Breaking changes
 come with before/after code in the upgrade notes where the repo has them;
 how this file is kept is in [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release).
 
+## v0.3.0 (2026-12-23) — safer verdicts, names in any script, episode numbers
+
+Read [docs/upgrading-to-v0.3.md](docs/upgrading-to-v0.3.md) first if you store the
+output of `Tokens` or `Codes`: both give other values now.
+
+- **Verdicts.** The number of candidates asked for no longer changes the verdict,
+  and equal input always gives the same answer
+- Another part, episode, volume or half of a code is never confirmed, however it is
+  written: `Part 2`, `S01E05`, `1x05`, `E05`, `III`, `05 - Title`, `QZX-123B`
+- A missing video is no longer confirmed as a scene with a shorter title when others
+  of its series are in the library
+- `Confirmed` and `Likely` need more agreement; an exact name with another runtime,
+  or one that says little such as `01`, is not enough for `Confirmed`
+- A subtitle that covers at least half of the video and ends early can be `Likely`
+- **Names.** Japanese, Chinese, Cyrillic and other scripts are compared. Accents
+  are folded
+- Only text shaped like a code counts as one, no longer `Season 02` or `Day 12`
+- Ordinary last words of eight letters are not taken for a random id, `.Com` at the
+  start of a word not for a domain, and `-chi` not for a language
+- A performer's name written in the filename does not count as title words
+- Release tags, bracketed download ids and more language tags are left out
+- **Runtime.** WebVTT without hours, UTF-16 files, old line endings; times in
+  dialogue are ignored; windows follow the length of the video
+- `Runtime` returns ok=false for a stream it cannot read to the end
+- **Language.** Ukrainian is new; unsure answers are ok=false, so Polish or
+  Norwegian is not called English
+- **API.** `KeyVersion` tells callers when stored keys are out of date; `SplitLang`
+  takes the language part off a stem
+- Matching is about ten times faster in large libraries; very long names are cut
+- New dependency: `golang.org/x/text`
+
 ## v0.2.0 (2026-08-19) — explicit scene date, date-mismatch penalty, JSON corpus replay
 
 - Grant id-token so the shared workflow can start
