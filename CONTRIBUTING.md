@@ -4,10 +4,11 @@
 
 Releases are tagged `vMAJOR.MINOR.PATCH`. Pushing the tag runs
 [`.github/workflows/release.yml`](.github/workflows/release.yml), which calls
-the shared `go-release.yml` with `artifacts: false`. There is no gate and no
-release asset: a Go module is consumed straight from its git tag through the
-module proxy. A published version cannot be withdrawn; the fix for a bad one is
-a new patch release.
+the shared `go-release.yml` with `artifacts: false`. The run waits for an approval in
+the `release` environment before it publishes the release page. The tag is public
+before that: a Go module is consumed straight from its git tag through the module
+proxy. A published version cannot be withdrawn; the fix for a bad one is a new patch
+release.
 
 ### Release notes: CHANGELOG.md
 
