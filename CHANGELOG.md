@@ -4,6 +4,23 @@ What changed in each release of subtitlematch, newest first. Breaking changes
 come with before/after code in the upgrade notes where the repo has them;
 how this file is kept is in [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release).
 
+## v0.4.0 (2026-12-23) — typed reasons, and common words no longer confirm
+
+The API changes: see [upgrading to v0.4](docs/upgrading-to-v0.4.md).
+
+- **Fewer wrong `Confirmed`.** Sharing only words that many videos of the library share,
+  a code that only the subtitle has, or a repeated word in the place of another, is
+  `Likely` at best
+- `Subtitle.VideoLength`, for callers that know the length of the subtitle's video
+- Codes made of a date: `010123-001`, `010123_01`
+- A performer with a name of one word counts as evidence, and a creator called like an
+  ordinary word no longer takes that word out of other titles
+- `Reason` has a `Kind`; `Candidate.Has` and `Candidate.Explain`
+- `NewIndex` and `Match` take options; `Runtime` and `DetectLanguage` return errors;
+  `Tokens` and `Codes` return sorted slices
+- `KeyVersion` is 3: compute stored tokens and codes again
+- Removed: `F1`, `Overlap`, `StripNoise`, `Vocab.IsCreator`, `Vocab.Split`
+
 ## v0.3.0 (2026-12-23) — safer verdicts, names in any script, episode numbers
 
 Read [docs/upgrading-to-v0.3.md](docs/upgrading-to-v0.3.md) first if you store the

@@ -87,6 +87,24 @@ A scene ruled out by its number or code still counts as a rival. When its name
 fits better than the winner's, the library has the subtitle's series and not its
 video, and the verdict is `Ambiguous`.
 
+## Common words prove little
+
+Two of three words and a runtime that happens to agree used to be enough. In a
+library with hundreds of titles about a quiet harbor, some scene is bound to share
+those two words. So the matcher works out how many scenes would share the same words
+by accident, from how often each word occurs. Above two, the verdict is `Likely` at
+best (`ReasonCommonWords`). An agreeing creator or episode number makes an accident
+ten times rarer. Names that agree in every word are not doubted.
+
+This needs the whole library: below 500 scenes, or with `IndexOptions.Selected`, it is
+off. On 2,500 generated scenes, titles that differ by one word from the subtitle's
+were wrongly confirmed 66 times in 191 when the runtime agreed as well, and now 9
+times, 5 of them videos with the very same name. It cost 47 of 1,940 right
+confirmations, which became `Likely`.
+
+A code that only the subtitle has counts against a partly matching name in the same
+way: `QZX-114 Velvet Orchard Compass` is probably not `Velvet Compass`.
+
 ## Date is a discriminator, not just a bonus
 
 Studios title lazily: the same title, the same performers and a duration
@@ -121,6 +139,7 @@ false one is costly: `Travel Season 02` and `Cooking Season 02` share nothing bu
 
 | shape | example | treated as |
 |---|---|---|
+| a date and a number | `010123-001`, `010123_01` | code; the separator is part of it, since studios that write the other one mean other videos |
 | capitals and three or more digits | `QZX-123`, `QZX 123`, `QZX123C` | code |
 | small letters, hyphen, three or more digits, at the start or after a space or bracket | `qzx-123` | code |
 | capitals in a name that is all capitals, unless a hyphen joins them | `PAPER_HARBOR_120` | possible code |
@@ -195,6 +214,13 @@ title for the scenes of that creator only, and only when all of it is there.
 
 That split stops a creator handle inflating similarity between two unrelated
 clips by the same creator, without throwing the information away.
+
+### Names that are also words
+
+A handle can be a word: `Sun Shine` gives "sunshine". When such a word appears more
+often in scenes of other creators than in the creator's own, it stays a title word in
+that library. The other way round, a name of one word (`Molly`) counts as creator
+evidence when the library hardly uses it as anything else.
 
 ### Only squashed handles, never individual words
 

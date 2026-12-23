@@ -21,8 +21,8 @@ the scene duration.
 // The package name is long; alias it and call sites stay readable.
 import subs "github.com/Anastylosis/subtitlematch"
 
-index := subs.NewIndex(scenes, subs.NewVocab(names))
-m := index.Match(sub, 5)
+index := subs.NewIndex(scenes, subs.IndexOptions{Vocab: subs.NewVocab(names)})
+m := index.Match(sub, subs.MatchOptions{})
 ```
 
 It answers with a `Verdict`, not a boolean:
@@ -51,9 +51,14 @@ consumer share it unchanged.
 - [docs/usage.md](docs/usage.md) — the API, and which fields carry more weight
   than they look
 - [docs/testing.md](docs/testing.md) — the tests, and what a new rule needs
-- [docs/upgrading-to-v0.3.md](docs/upgrading-to-v0.3.md)
+- Upgrading: [to v0.4](docs/upgrading-to-v0.4.md), [to v0.3](docs/upgrading-to-v0.3.md)
 - [docs/design.md](docs/design.md) — why it decides the way it does, and the
   measurements behind each rule
+
+## Status
+
+Before 1.0: the Go API and the verdicts may still change between minor versions. The
+changelog and the upgrade notes say how.
 
 ## License
 

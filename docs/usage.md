@@ -28,13 +28,17 @@ filesystem. Callers supply the library listing and act on the verdict.
 Preprocess the library once, then match many subtitles against it.
 
 ```go
-vocab := subs.NewVocab(performerAndStudioNames) // may be nil
-index := subs.NewIndex(scenes, vocab)
+index := subs.NewIndex(scenes, subs.IndexOptions{
+    Vocab: subs.NewVocab(performerAndStudioNames),
+})
 ```
 
-`vocab` may be `nil`, in which case every token counts as content. Matching
-still works — it just loses the ability to tell "same creator" from "same
-scene". See [design.md](design.md) for why that distinction matters.
+- **`Vocab`** may be left out, in which case every token counts as content. Matching
+  still works — it just loses the ability to tell "same creator" from "same
+  scene". See [design.md](design.md) for why that distinction matters.
+- **`Selected`** says that the scenes were already picked for this subtitle, for
+  example by a database query for its words. How common a word is among them then
+  means nothing, and is not used. Give the whole library when you can.
 
 Scenes are described by `SceneRef`: the stem, title, studio, performers and
 duration your backend already knows.
@@ -45,7 +49,7 @@ duration your backend already knows.
 sub := subs.Subtitle{
     Path:    p,
     Stem:    stem,                  // basename without extension
-    Runtime: runtime,               // zero when unknown
+    Runtime: runtime,               // last cue; zero when unknown
     Lang:    lang,                  // for the caller; the matcher ignores it
     Size:    size,                  // for the caller; the matcher ignores it
     Dirs:    dirs,                  // folders between scan root and file
@@ -53,10 +57,13 @@ sub := subs.Subtitle{
 }
 ```
 
-Three fields carry more weight than they look:
+These fields carry more weight than they look:
 
 - **`Runtime`** separates videos whose names cannot. Populate it via `subs.Runtime(r)`, which
   reads the last cue time from an SRT, VTT or ASS stream.
+- **`VideoLength`** replaces `Runtime` when you know how long the video is that the
+  subtitle was made for. It has to agree more closely: a transcript may stop early,
+  a video does not.
 - **`Dirs`** contributes creator evidence only, unless the file is named after its
   language alone (`Subs/English.srt`). People file subtitles under a
   performer or studio folder, which names the creator even when the filename
@@ -74,7 +81,7 @@ Three fields carry more weight than they look:
 ## Matching
 
 ```go
-m := index.Match(sub, 5) // up to 5 ranked candidates
+m := index.Match(sub, subs.MatchOptions{}) // up to 5 ranked candidates
 
 switch m.Verdict {
 case subs.Confirmed:
@@ -94,20 +101,28 @@ a subtitle onto the wrong video is worse than leaving it alone. Treating it as
 
 `Match.Best()` returns the top candidate or `nil`. Each `Candidate` carries
 `Score`, `Delta` (scene duration minus subtitle runtime), `NameSim` and
-`Reasons` — the last being human-readable strings for reports.
+`Reasons`.
+
+A `Reason` has a `Kind` to act on and a `Text` for people, which may change between
+versions. `Candidate.Explain()` gives only the texts, and `Candidate.Has(kinds...)`
+asks for a kind:
+
+```go
+if m.Best().Has(subs.ReasonDateMismatch) {
+    // same name, another day
+}
+```
 
 ## Helpers
 
 | function | purpose |
 |---|---|
-| `Runtime(r)` | last cue time from an SRT, VTT or ASS stream; not ok when the stream cannot be read to its end |
+| `Runtime(r)` | last cue time from an SRT, VTT or ASS stream; `ErrNoCues` when it has none, another error when it cannot be read to its end |
 | `RuntimeFit(sub, scene)` | agreement score and delta for two durations |
-| `DetectLanguage(r)` | ISO-639-1 code from subtitle text; not ok when two languages fit about equally |
-| `Tokens(s)`, `Codes(s)` | normalised token and studio/JAV code sets; only the first 4 KiB of `s` are read |
+| `DetectLanguage(r)` | ISO-639-1 code from subtitle text; `ErrUnknownLanguage` when none fits, or two about equally |
+| `Tokens(s)`, `Codes(s)` | normalised words and studio/JAV codes, sorted; only the first 4 KiB of `s` are read |
 | `Conflicts(matches)` | videos that several subtitles of one language claim, and whether those can be transcripts of one video |
 | `SplitLang(stem)` | the stem without its language part, and the language: `clip.pt-BR.forced` gives `clip` and `pt` |
-| `StripNoise(stem)` | drop release-tag noise from a filename stem |
-| `F1(a, b)`, `Overlap(a, b)` | set similarity primitives |
 | `HMS(d)` | duration as `H:MM:SS`, for reports |
 
 ## Storing tokens and codes
