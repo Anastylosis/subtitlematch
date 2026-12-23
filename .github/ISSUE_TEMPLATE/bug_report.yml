@@ -1,0 +1,49 @@
+name: Bug Report
+description: A wrong match, a missed match or another bug
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What happened? What did you expect instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: names
+    attributes:
+      label: Names and lengths
+      description: >-
+        For a match: the subtitle's name and last cue, the video's name, title and
+        length, and the verdict. Change the names if they are private, but keep their
+        shape: numbers, separators, tags and how many words agree.
+      placeholder: |
+        subtitle: Quiet-Harbor-3-(transcribed on 25-Jul-2024).srt, 19:55
+        video:    Quiet.Harbor.2.2017.1080p.mkv, 20:00
+        verdict:  Confirmed, expected Ambiguous
+        reasons:  output of Candidate.Explain()
+      render: text
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: subtitlematch version and Go version
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Wrong match
+        - Missed match
+        - Runtime or language of a file
+        - Names, words and codes
+        - Other
+    validations:
+      required: true
