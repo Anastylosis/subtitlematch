@@ -21,6 +21,9 @@ var fileWords = wordSet(`subtitle subtitles caption captions srt vtt ass copy fi
 // besideLanguage are words that need a language or "whisper" next to them.
 var besideLanguage = wordSet("latin america brazil traditional simplified full forced cc large medium small")
 
+// lettered are words that a letter counts, as in "Side A - Quiet Harbor".
+var lettered = wordSet("part disc side group team plan version take set cam")
+
 var (
 	// "[Kumo] Quiet Harbor": a site or a release group.
 	siteRe       = regexp.MustCompile(`^\s*\[[^\[\]]*\]`)
@@ -217,7 +220,7 @@ func listSet(words []string) map[string]bool {
 func wordsAndNumbers(name string) []string {
 	s := cutDates(stripTail(plainDigits(cutLong(name))))
 	var out []string
-	last := ""
+	last, before := "", ""
 	for _, w := range words(stripTags(cutNumbers(s))) {
 		if !noiseWords[w] && !noiseWordRe.MatchString(w) && !yearNumberRe.MatchString(w+"#") {
 			last = w
@@ -228,6 +231,11 @@ func wordsAndNumbers(name string) []string {
 			}
 			continue
 		}
+		if len(w) == 1 && lettered[before] {
+			out = append(out, w+"#")
+			last = ""
+		}
+		before = w
 		if n := numberWords[w]; n > 1 && stopWords[w] { // ii to ix
 			out = append(out, strconv.Itoa(n)+"#")
 			continue

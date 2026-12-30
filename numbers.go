@@ -16,8 +16,8 @@ var (
 	numberedRe      = regexp.MustCompile(`(?i)(?:^|[^a-z])(part|pt|vol|volume|chapter|season|episode|ep|disc|cd)(?:[\s._+-]*(\d{1,3})|[\s._+-]+(one|two|three|four|five|six|seven|eight|nine|ten|viii|vii|vi|iv|v|ix|x|iii|ii|i))(?:[^a-z0-9]|$)`)
 	// "E05" and "1x05" on their own.
 	episodeRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:e|(\d{1,2})x)(\d{2,3})(?:[^a-z0-9]|$)`)
-	// "Part A" closing a name, and the halves of a code: QZX-123A, qzx00123hhb1.
-	letterPartRe = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:part|pt|cd|disc)[\s._+-]+([a-f])$`)
+	// "Part A", and the halves of a code: QZX-123A, qzx00123hhb1.
+	letterPartRe = regexp.MustCompile(`(?i)(?:^|[^a-z])(?:part|pt|cd|disc)[\s._+-]+([a-f])(?:\s+-\s|$)`)
 	codeHalfRe   = regexp.MustCompile(`(?i)(?:^|[^a-z])[a-z]{2,6}(?:[-_ ]?\d{3,5}([a-f])|0\d{4}[a-z]{1,4}(\d))(?:[^a-z0-9]|$)`)
 	// "QZX-123-B", and "QZX-123 B" at the end, where it is no article.
 	codeLetterRe = regexp.MustCompile(`(?i)(?:^|[^a-z])[a-z]{2,6}[-_ ]?\d{3,5}(?:[-_]([a-f])(?:[^a-z0-9]|$)|\s([a-f])$)`)

@@ -311,3 +311,11 @@ func TestMatch_NumbersInOtherWriting(t *testing.T) {
 		{"٢ is 2", one("Quiet Harbor 2"), sub("Quiet Harbor ٢"), []Verdict{Confirmed}, "1"},
 	})
 }
+
+func TestMatch_LettersInTheMiddle(t *testing.T) {
+	neverConfirmed(t, [][2]string{
+		{"Part A - Quiet Harbor", "Part B - Quiet Harbor"},
+		{"Part A Quiet Harbor", "Part B Quiet Harbor"},
+		{"Side A - Quiet Harbor", "Side B - Quiet Harbor"},
+	})
+}
