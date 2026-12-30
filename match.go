@@ -109,6 +109,7 @@ type Candidate struct {
 	entry     *entry
 	fit       float64 // RuntimeFit, when both runtimes are known
 	endsEarly bool    // no agreement, but it covers half of the video
+	numbers   bool    // the names have different numbers
 	nameless  bool    // a date or a number is all that could tell, and it disagrees
 }
 
@@ -509,7 +510,7 @@ func (ix *Index) compareWords(c *Candidate, stem string, content map[string]bool
 	numbers := nameNumbers(stem)
 	switch {
 	case numbersClash(sub, scene) || seriesClash(sub, scene, stem, numbers, c.entry.numbers) || seriesClash(scene, sub, c.entry.Stem, c.entry.numbers, numbers):
-		swapped = true
+		swapped, c.numbers = true, true
 		c.because(ReasonWordDiffers, "another number")
 	case swapped:
 		c.because(ReasonWordDiffers, "another word in one place")
@@ -765,7 +766,7 @@ func decide(sub Subtitle, ranked []Candidate) Verdict {
 	// contradiction with the caller's own evidence, so it can be trusted
 	// enough to act on but never enough to skip review outright.
 	if verdict == Confirmed && (top.Has(ReasonDateMismatch, ReasonTitleMismatch) || top.Has(ReasonFolderName) && !runtimeAgrees ||
-		top.Has(ReasonExtraNumber) && !top.Has(ReasonFilename)) {
+		(top.numbers || top.Has(ReasonExtraNumber)) && !top.Has(ReasonFilename)) {
 		return Likely
 	}
 	return verdict

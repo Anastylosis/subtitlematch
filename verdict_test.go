@@ -347,3 +347,15 @@ func TestMatch_NumbersInOtherPlaces(t *testing.T) {
 		{"number of a code", one("QZX-123 Quiet Harbor Part 2"), sub("Quiet Harbor Part 2 QZX-123"), []Verdict{Confirmed}, "1"},
 	})
 }
+
+func TestMatch_PartsOfOneCode(t *testing.T) {
+	neverConfirmed(t, [][2]string{
+		{"QZX-123 Scene 1 Quiet Harbor", "QZX-123 Scene 2 Quiet Harbor"},
+		{"QZX-123_p1", "QZX-123_p2"},
+		{"QZX-123 Part A Quiet Harbor", "QZX-123 Part B Quiet Harbor"},
+	})
+	runVerdictCases(t, []verdictCase{
+		{"a translated title", []SceneRef{scene("1", "QZX-123 Quiet Harbor Morning", "", mins(20, 0))},
+			Subtitle{Stem: "QZX-123 Quiet Harbor Evening", Runtime: mins(19, 50)}, []Verdict{Confirmed}, "1"},
+	})
+}
