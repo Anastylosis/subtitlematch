@@ -520,6 +520,9 @@ func (ix *Index) compareWords(c *Candidate, stem string, content map[string]bool
 	case numbersClash(sub, scene) || seriesClash(sub, scene, stem, numbers, c.entry.numbers) || seriesClash(scene, sub, c.entry.Stem, c.entry.numbers, numbers):
 		swapped, c.numbers = true, true
 		c.because(ReasonWordDiffers, "another number")
+	case otherTail(stem, c.entry.Stem):
+		swapped = true
+		c.because(ReasonWordDiffers, "another id at the end")
 	case swapped:
 		c.because(ReasonWordDiffers, "another word in one place")
 	}

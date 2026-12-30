@@ -297,3 +297,25 @@ func seriesClash(a, b []string, nameA string, inA, inB numbers) bool {
 	}
 	return clash
 }
+
+// otherTail reports two names that end in different ids, or in different numbers
+// of a copy. stripTail takes both off, and what it takes for an id can be a word.
+func otherTail(a, b string) bool {
+	idA, copyA := tail(a)
+	idB, copyB := tail(b)
+	return idA != "" && idB != "" && idA != idB || copyA != "" && copyB != "" && copyA != copyB
+}
+
+func tail(name string) (id, copied string) {
+	s, _ := SplitLang(strings.TrimSpace(cutLong(name)))
+	if m := copyRe.FindString(s); m != "" {
+		copied = strings.Trim(m, " ()")
+		s = strings.TrimSpace(strings.TrimSuffix(s, m))
+	}
+	for _, re := range []*regexp.Regexp{idTailRe, idBracketRe} {
+		if m := re.FindStringSubmatch(s); m != nil && looksRandom(m[1]) {
+			id = m[1]
+		}
+	}
+	return id, copied
+}

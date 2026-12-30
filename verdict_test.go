@@ -368,3 +368,17 @@ func TestMatch_NumberInTheFilenameOnly(t *testing.T) {
 		{"same number", scenes, Subtitle{Stem: "River Stone 06 - Quiet Harbor", Runtime: mins(19, 50)}, []Verdict{Confirmed}, "1"},
 	})
 }
+
+func TestMatch_OtherEndings(t *testing.T) {
+	neverConfirmed(t, [][2]string{
+		{"Quiet-Harbor-With-stepAunt", "Quiet-Harbor-With-stepSons"},
+		{"Quiet Harbor-QZX123HD", "Quiet Harbor-QZX124HD"},
+		{"Quiet_Harbor_QZX1234C", "Quiet_Harbor_QZX1235C"},
+		{"Quiet Harbor [aB3dE5gH7jK]", "Quiet Harbor [zY8xW6vU4tS]"},
+		{"Quiet Harbor (2)", "Quiet Harbor (3)"},
+	})
+	one := func(stem string) []SceneRef { return []SceneRef{scene("1", stem, "", mins(20, 0))} }
+	runVerdictCases(t, []verdictCase{
+		{"an id on one side", one("Quiet-Harbor-Lights"), Subtitle{Stem: "Quiet-Harbor-Lights-hwAFtAGB (1)", Runtime: mins(19, 50)}, []Verdict{Confirmed}, "1"},
+	})
+}
