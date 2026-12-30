@@ -572,12 +572,21 @@ func (c *Candidate) scoreDate(sub, scene time.Time, twoNames bool) {
 }
 
 // specificName reports a name that says enough to identify a video when another
-// file has the same one. "01" and "video" do not.
+// file has the same one. "01", "Full Video" and "Season 01 Episode 02" do not.
 func specificName(stem string, tokens map[string]bool) bool {
-	if len(tokens) >= 2 || utf8.RuneCountInString(squash(stem)) >= 12 {
-		return true
+	words := 0
+	for t := range tokens {
+		if !fillers[t] {
+			words++
+		}
 	}
-	return hasStrong(findCodes(stem))
+	if words == 0 {
+		if len(tokens) > 0 { // "Full Video"
+			return hasStrong(findCodes(stem))
+		}
+		stem = cutNumbers(stem) // "Season 01 Episode 02"
+	}
+	return words >= 2 || utf8.RuneCountInString(squash(stem)) >= 12 || hasStrong(findCodes(stem))
 }
 
 // withoutNames takes the words of the scene's own studio and performers out of
