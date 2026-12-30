@@ -382,3 +382,22 @@ func TestMatch_OtherEndings(t *testing.T) {
 		{"an id on one side", one("Quiet-Harbor-Lights"), Subtitle{Stem: "Quiet-Harbor-Lights-hwAFtAGB (1)", Runtime: mins(19, 50)}, []Verdict{Confirmed}, "1"},
 	})
 }
+
+func TestConflicts_Dates(t *testing.T) {
+	for _, tc := range []struct {
+		a, b Subtitle
+		want bool
+	}{
+		{Subtitle{Stem: "Daily Standup 2023-05-23"}, Subtitle{Stem: "Daily Standup 2023-05-24 Lisbon"}, true},
+		{Subtitle{Stem: "Daily Standup 2023-05-23"}, Subtitle{Stem: "Daily Standup 20230523"}, false},
+		{Subtitle{Stem: "Daily Standup 2023-05-23"}, Subtitle{Stem: "Daily Standup"}, false},
+		{Subtitle{Stem: "Quiet Harbor", Date: "2023-05-23"}, Subtitle{Stem: "Quiet Harbor", Date: "2023-06-23"}, true},
+		{Subtitle{Stem: "Quiet Harbor", Date: "2023-05-23"}, Subtitle{Stem: "Quiet Harbor", Date: "2023-05-24"}, false},
+	} {
+		best := []Candidate{{Scene: SceneRef{ID: "1"}}}
+		got := Conflicts([]Match{{Subtitle: tc.a, Verdict: Confirmed, Candidates: best}, {Subtitle: tc.b, Verdict: Likely, Candidates: best}})
+		if len(got) != 1 || got[0].Different != tc.want {
+			t.Errorf("%+v and %+v: %+v", tc.a, tc.b, got)
+		}
+	}
+}

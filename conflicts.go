@@ -13,7 +13,7 @@ type Conflict struct {
 	Matches []int
 	// Different means they cannot all be transcripts of one video: a caller
 	// that keeps one of them would throw a wanted subtitle away. Their
-	// numbers or codes differ, or their runtimes do.
+	// numbers, codes or dates differ, or their runtimes do.
 	Different bool
 }
 
@@ -46,11 +46,19 @@ func Conflicts(matches []Match) []Conflict {
 }
 
 func differentVideos(a, b Subtitle) bool {
-	x, y := nameNumbers(a.Stem), nameNumbers(b.Stem)
-	if agree, conflict := x.compare(y); conflict != "" || !agree && (x.laterInSeries() || y.laterInSeries()) {
+	m, n := nameNumbers(a.Stem), nameNumbers(b.Stem)
+	if agree, conflict := m.compare(n); conflict != "" || !agree && (m.laterInSeries() || n.laterInSeries()) {
 		return true
 	}
 	if differentCodes(findCodes(a.Stem), findCodes(b.Stem)) {
+		return true
+	}
+	if x, y := subDate(a.Stem), subDate(b.Stem); x != "" && y != "" && x != y {
+		return true
+	}
+	x, okX := parseDate(a.Date)
+	y, okY := parseDate(b.Date)
+	if okX && okY && x.Sub(y).Abs() > 2*24*time.Hour { // sites disagree by a day or two
 		return true
 	}
 	if a.length() <= 0 || b.length() <= 0 {
