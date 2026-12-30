@@ -4,6 +4,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -214,7 +215,7 @@ func listSet(words []string) map[string]bool {
 // leaves out: "Quiet Harbor 5 Paper Boats" is not number 6. So are a version and
 // a letter at the end: "v2", "Side B".
 func wordsAndNumbers(name string) []string {
-	s := cutDates(stripTail(name))
+	s := cutDates(stripTail(plainDigits(cutLong(name))))
 	var out []string
 	last := ""
 	for _, w := range words(stripTags(cutNumbers(s))) {
@@ -225,6 +226,10 @@ func wordsAndNumbers(name string) []string {
 			if !lineCounts[number] {
 				out = append(out, strings.TrimLeft(number, "0")+"#")
 			}
+			continue
+		}
+		if n := numberWords[w]; n > 1 && stopWords[w] { // ii to ix
+			out = append(out, strconv.Itoa(n)+"#")
 			continue
 		}
 		if w = titleWord(w); w != "" {

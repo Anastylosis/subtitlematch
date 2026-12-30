@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Part, episode and similar numbers. They are kept out of Tokens because they
@@ -64,10 +66,10 @@ func (n numbers) add(kind, value string) {
 func nameNumbers(names ...string) numbers {
 	out := numbers{}
 	for _, name := range names {
-		if !isDigitIn(name) && !strings.ContainsAny(name, " _.-") {
+		if isASCII(name) && !isDigitIn(name) && !strings.ContainsAny(name, " _.-") {
 			continue
 		}
-		name = cutLong(name)
+		name = plainDigits(cutLong(name))
 		for _, m := range seasonEpisodeRe.FindAllStringSubmatch(name, -1) {
 			out.add("season", m[1])
 			out.add("episode", m[2])
@@ -237,4 +239,19 @@ func (n numbers) laterInSeries() bool {
 		}
 	}
 	return false
+}
+
+// plainDigits writes Ⅱ, ２, ② and ٢ in ASCII.
+func plainDigits(s string) string {
+	if isASCII(s) {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		for _, zero := range "٠۰०๐" { // Arabic, Persian, Devanagari, Thai
+			if r >= zero && r <= zero+9 {
+				return '0' + r - zero
+			}
+		}
+		return r
+	}, norm.NFKC.String(s))
 }

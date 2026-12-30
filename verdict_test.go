@@ -293,3 +293,21 @@ func TestMatch_NumberCharacters(t *testing.T) {
 		}
 	}
 }
+
+func TestMatch_NumbersInOtherWriting(t *testing.T) {
+	neverConfirmed(t, [][2]string{
+		{"Quiet Harbor II - River Stone", "Quiet Harbor III - River Stone"},
+		{"Quiet Harbor II The Paper Boats", "Quiet Harbor III The Paper Boats"},
+		{"Quiet Harbor Ⅱ", "Quiet Harbor Ⅲ"},
+		{"Quiet Harbor ٢", "Quiet Harbor ٣"},
+		{"Quiet Harbor २", "Quiet Harbor ३"},
+		{"夏の海の思い出 ①", "夏の海の思い出 ②"},
+	})
+	one := func(stem string) []SceneRef { return []SceneRef{scene("1", stem, "", mins(20, 0))} }
+	sub := func(stem string) Subtitle { return Subtitle{Stem: stem, Runtime: mins(19, 50)} }
+	runVerdictCases(t, []verdictCase{
+		{"II is 2", one("Quiet Harbor 2 - River Stone"), sub("Quiet Harbor II - River Stone"), []Verdict{Confirmed}, "1"},
+		{"Ⅱ is II", one("Quiet Harbor II"), sub("Quiet Harbor Ⅱ"), []Verdict{Confirmed}, "1"},
+		{"٢ is 2", one("Quiet Harbor 2"), sub("Quiet Harbor ٢"), []Verdict{Confirmed}, "1"},
+	})
+}
