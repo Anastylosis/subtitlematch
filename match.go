@@ -481,15 +481,11 @@ func rank(scores map[int]*Candidate) []Candidate {
 	return ranked
 }
 
-// sideBySide gives the words and numbers of a subtitle's name and of the scene's
-// title or filename, whichever is closer, for swappedWord. A creator that both
+// sideBySide gives the words and numbers of a subtitle's name and of a name of the
+// scene, for swappedWord. A creator that both
 // name is left out; one that only the scene names stays, because "Molly's First
 // Lesson" is not "Emma's First Lesson".
-func sideBySide(stem string, content map[string]bool, s *entry) (sub, scene []string) {
-	name := s.Title
-	if f1(content, s.stemContent) > f1(content, s.titleContent) {
-		name = s.Stem
-	}
+func sideBySide(stem, name string, s *entry) (sub, scene []string) {
 	sub, scene = wordsAndNumbers(stem), wordsAndNumbers(name)
 	given := listSet(sub)
 	shared := map[string]bool{}
@@ -505,8 +501,20 @@ func sideBySide(stem string, content map[string]bool, s *entry) (sub, scene []st
 // compareWords looks at the winner's words more closely than a similarity can.
 func (ix *Index) compareWords(c *Candidate, stem string, content map[string]bool) {
 	rest, _ := withoutNames(content, c.entry.names)
-	sub, scene := sideBySide(stem, rest, c.entry)
+	// With the scene's title or filename, whichever is closer.
+	name, other := c.entry.Title, c.entry.Stem
+	byTitle, byStem := f1(rest, c.entry.titleContent), f1(rest, c.entry.stemContent)
+	if byStem > byTitle {
+		name, other = other, name
+	}
+	sub, scene := sideBySide(stem, name, c.entry)
 	swapped := ix.swappedWord(sub, scene, c.Has(ReasonNumber))
+	if !swapped && byStem == byTitle { // the title may leave out what tells them apart
+		a, b := sideBySide(stem, other, c.entry)
+		if swapped = ix.swappedWord(a, b, c.Has(ReasonNumber)); swapped || numbersClash(a, b) {
+			sub, scene = a, b
+		}
+	}
 	numbers := nameNumbers(stem)
 	switch {
 	case numbersClash(sub, scene) || seriesClash(sub, scene, stem, numbers, c.entry.numbers) || seriesClash(scene, sub, c.entry.Stem, c.entry.numbers, numbers):

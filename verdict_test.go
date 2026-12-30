@@ -359,3 +359,12 @@ func TestMatch_PartsOfOneCode(t *testing.T) {
 			Subtitle{Stem: "QZX-123 Quiet Harbor Evening", Runtime: mins(19, 50)}, []Verdict{Confirmed}, "1"},
 	})
 }
+
+// The title fits as well as the filename does, but has no number.
+func TestMatch_NumberInTheFilenameOnly(t *testing.T) {
+	scenes := []SceneRef{{ID: "1", Stem: "River Stone 06 Quiet Harbor", Title: "Quiet Harbor", Duration: mins(20, 0), Performers: []string{"River Stone"}}}
+	runVerdictCases(t, []verdictCase{
+		{"other number", scenes, Subtitle{Stem: "River Stone 05 Quiet Harbor", Runtime: mins(19, 50)}, []Verdict{Likely, Ambiguous}, "1"},
+		{"same number", scenes, Subtitle{Stem: "River Stone 06 - Quiet Harbor", Runtime: mins(19, 50)}, []Verdict{Confirmed}, "1"},
+	})
+}
