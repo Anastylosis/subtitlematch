@@ -327,3 +327,23 @@ func TestMatch_NumbersStuckToAWord(t *testing.T) {
 		{"Quiet Harbor Lights p1", "Quiet Harbor Lights p2"},
 	})
 }
+
+func TestMatch_NumbersInOtherPlaces(t *testing.T) {
+	neverConfirmed(t, [][2]string{
+		{"05 Quiet Harbor", "Quiet Harbor 06"},
+		{"05. Quiet Harbor", "Quiet Harbor - 06"},
+		{"Quiet Harbor 1", "02 Quiet Harbor"},
+		{"05. Quiet Harbor", "Quiet Harbor S01E06"},
+		{"05. Quiet Harbor", "Quiet Harbor Part 6"},
+		{"05. Quiet Harbor", "Quiet Harbor 1x06"},
+		{"Quiet Harbor Week 3 Day 2 Diary", "Quiet Harbor Week 2 Day 3 Diary"},
+	})
+	one := func(stem string) []SceneRef { return []SceneRef{scene("1", stem, "", mins(20, 0))} }
+	sub := func(stem string) Subtitle { return Subtitle{Stem: stem, Runtime: mins(19, 50)} }
+	runVerdictCases(t, []verdictCase{
+		{"one number, two places", one("Quiet Harbor 5"), sub("05 Quiet Harbor"), []Verdict{Confirmed}, "1"},
+		{"number and episode", one("Quiet Harbor S01E05"), sub("05. Quiet Harbor"), []Verdict{Confirmed}, "1"},
+		{"a year on each side", one("Quiet Harbor 5 (2019)"), sub("05 Quiet Harbor"), []Verdict{Confirmed}, "1"},
+		{"number of a code", one("QZX-123 Quiet Harbor Part 2"), sub("Quiet Harbor Part 2 QZX-123"), []Verdict{Confirmed}, "1"},
+	})
+}

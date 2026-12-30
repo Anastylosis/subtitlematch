@@ -260,3 +260,40 @@ func wordsAndNumbers(name string) []string {
 func isHandle(w string) bool {
 	return isASCII(w) && (len(w) >= 14 || len(w) >= 6 && isDigitIn(w) && !strings.HasSuffix(w, "#"))
 }
+
+// numbersClash reports that each name has a number the other lacks, wherever it
+// stands: "05 Quiet Harbor" and "Quiet Harbor 06". So do the same ones after other
+// words: "Week 3 Day 2" and "Week 2 Day 3".
+func numbersClash(a, b []string) bool {
+	return len(loose(a, b)) > 0 && len(loose(b, a)) > 0 || stuckNumbers(a, b)
+}
+
+// loose gives the numbers in words that other lacks, without years.
+func loose(words, other []string) (out []string) {
+	for _, w := range words {
+		if n, ok := strings.CutSuffix(w, "#"); ok && !slices.Contains(other, w) && !yearNumberRe.MatchString(w) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// seriesClash finds "05 Quiet Harbor" beside "Quiet Harbor S01E06": a number that
+// says nothing about itself in a, and another part or episode in b.
+func seriesClash(a, b []string, nameA string, inA, inB numbers) bool {
+	if inA.named() || len(inA[""]) > 0 || !inB.named() {
+		return false
+	}
+	clash := false
+	for _, n := range loose(a, b) {
+		v, err := strconv.Atoi(n)
+		if err != nil || v > 999 || endsCode(nameA, n) {
+			continue
+		}
+		if inB["part"][v] || inB["episode"][v] {
+			return false
+		}
+		clash = true
+	}
+	return clash
+}

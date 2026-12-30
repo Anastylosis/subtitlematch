@@ -506,7 +506,12 @@ func (ix *Index) compareWords(c *Candidate, stem string, content map[string]bool
 	rest, _ := withoutNames(content, c.entry.names)
 	sub, scene := sideBySide(stem, rest, c.entry)
 	swapped := ix.swappedWord(sub, scene, c.Has(ReasonNumber))
-	if swapped {
+	numbers := nameNumbers(stem)
+	switch {
+	case numbersClash(sub, scene) || seriesClash(sub, scene, stem, numbers, c.entry.numbers) || seriesClash(scene, sub, c.entry.Stem, c.entry.numbers, numbers):
+		swapped = true
+		c.because(ReasonWordDiffers, "another number")
+	case swapped:
 		c.because(ReasonWordDiffers, "another word in one place")
 	}
 	if ix.extraWord(sub, scene, stem, c.entry.tokens) {
