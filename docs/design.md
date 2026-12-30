@@ -83,6 +83,10 @@ A number on one side only is no contradiction. But `Title 2` next to a lone
 `Title` is more often the missing sequel, so a subtitle numbered above one is
 `Likely` at best when the video has no number.
 
+Two numbers that have no such place are compared wherever they stand: `05 Quiet Harbor`
+and `Quiet Harbor 06`, `QZX-123 Scene 1` and `QZX-123 Scene 2`. That is less certain, so it
+means `Likely` at best, also with a shared code. Years and the digits of a code are left out.
+
 A scene ruled out by its number or code still counts as a rival. When its name
 fits better than the winner's, the library has the subtitle's series and not its
 video, and the verdict is `Ambiguous`.
@@ -173,6 +177,10 @@ in such a script is not recognised as a handle.
 
 Numbers that are compared as such leave the title together with their word, so
 `S02E05` and `Season 02 Episode 05` do not make one title look like two.
+
+An id that a download tool adds at the end is taken off, and so is the `(1)` of a copy.
+The rule for ids also takes some words, such as `stepAunt`. So two names that both end in one,
+and not the same, are `Likely` at best.
 
 A language part is one of a fixed list. Most of them are also words, so only the
 sure ones may follow a hyphen: `Tai-Chi` is not `Tai` in Chinese. `SplitLang` is
