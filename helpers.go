@@ -60,14 +60,20 @@ func parseDate(s string) (t time.Time, ok bool) {
 // files have the same name. Only case, apostrophes and separators are ignored:
 // equality is an identification, so nothing that could tell two names apart may
 // be dropped.
-func stemKey(s string) string {
+func stemKey(s string) string { return keyOf(s, unicode.IsDigit) }
+
+// nameKey is stemKey with numbers such as Ⅱ, ② and ½ kept. Tokens needs stemKey as
+// it is: callers store them.
+func nameKey(s string) string { return keyOf(s, unicode.IsNumber) }
+
+func keyOf(s string, number func(rune) bool) string {
 	var b strings.Builder
 	gap := false
 	for _, r := range strings.ToLower(norm.NFC.String(s)) {
 		switch {
 		case r == '\'' || r == '’':
 			continue
-		case unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsDigit(r):
+		case unicode.IsLetter(r) || unicode.IsMark(r) || number(r):
 			if gap && b.Len() > 0 {
 				b.WriteByte(' ')
 			}

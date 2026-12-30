@@ -35,7 +35,7 @@ func onlyLanguage(stem string) bool {
 // search: the one above it names many videos.
 func (ix *Index) folderName(sub Subtitle) string {
 	// A video can be called "Brazil".
-	if !onlyLanguage(sub.Stem) || len(ix.byStem[stemKey(sub.Stem)]) > 0 {
+	if !onlyLanguage(sub.Stem) || len(ix.byStem[nameKey(sub.Stem)]) > 0 {
 		return ""
 	}
 	for i := len(sub.Dirs) - 1; i >= 0; i-- {

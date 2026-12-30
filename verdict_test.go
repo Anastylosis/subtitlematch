@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The number of candidates asked for must not change the verdict.
@@ -260,4 +261,32 @@ func TestMatch_SharedJunkIsNoEvidence(t *testing.T) {
 		{"other code", one("QZX-591 Quiet Harbor"), sub("QZX-590 Quiet Harbor"), notActedOn, ""},
 		{"two codes, one shared", one("QZX-590"), sub("QZX-590 and QZX-591 -en"), []Verdict{Confirmed, Likely}, "1"},
 	})
+}
+
+// Every pair is two videos of one length, and nothing else is there.
+func neverConfirmed(t *testing.T, pairs [][2]string) {
+	t.Helper()
+	for _, p := range pairs {
+		for _, p := range [][2]string{p, {p[1], p[0]}} {
+			for _, runtime := range []time.Duration{0, mins(19, 50)} {
+				ix := NewIndex([]SceneRef{scene("1", p[1], "", mins(20, 0)), scene("2", "Paper Lantern", "", mins(41, 0))}, IndexOptions{Vocab: testVocab()})
+				if m := ix.Match(Subtitle{Stem: p[0], Runtime: runtime}, MatchOptions{}); m.Verdict == Confirmed {
+					t.Errorf("%q confirmed for %q, runtime %v: %v", p[0], p[1], runtime, m.Best().Explain())
+				}
+			}
+		}
+	}
+}
+
+func TestMatch_NumberCharacters(t *testing.T) {
+	ix := NewIndex([]SceneRef{scene("1", "Quiet Harbor Ⅱ", "", mins(20, 0)), scene("2", "Quiet Harbor Ⅲ", "", mins(20, 0))}, IndexOptions{})
+	if m := ix.Match(Subtitle{Stem: "quiet_harbor_Ⅲ"}, MatchOptions{}); m.Verdict != Confirmed || m.Best().Scene.ID != "2" {
+		t.Errorf("%s %+v", m.Verdict, m.Best())
+	}
+	for _, pair := range [][2]string{{"夏の海の思い出①", "夏の海の思い出②"}, {"Quiet Harbor ²", "Quiet Harbor ³"}} {
+		ix := NewIndex([]SceneRef{scene("1", pair[1], "", mins(20, 0))}, IndexOptions{})
+		if m := ix.Match(Subtitle{Stem: pair[0]}, MatchOptions{}); m.Verdict == Confirmed || m.Best().Has(ReasonFilename) {
+			t.Errorf("%q for %q: %s", pair[0], pair[1], m.Verdict)
+		}
+	}
 }

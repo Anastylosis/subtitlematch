@@ -258,7 +258,7 @@ func NewIndex(scenes []SceneRef, opts IndexOptions) *Index {
 			s.date, s.dateOK = parseDate(s.inName)
 		}
 		s.numbers = nameNumbers(s.Stem, s.Title)
-		if s.stemKey = stemKey(s.Stem); s.stemKey != "" {
+		if s.stemKey = nameKey(s.Stem); s.stemKey != "" {
 			idx.byStem[s.stemKey] = append(idx.byStem[s.stemKey], i)
 		}
 		for c := range s.codes {
@@ -426,7 +426,7 @@ func (ix *Index) lookUp(stem string, specific bool, codes map[string]strength, g
 	// Looked up directly, not among the candidates below: a name may hold
 	// nothing that counts as a token. <stem>.<lang> is the same name.
 	base, _ := SplitLang(stem)
-	keys := map[string]bool{stemKey(stem): true, stemKey(base): true}
+	keys := map[string]bool{nameKey(stem): true, nameKey(base): true}
 	for _, key := range sortedKeys(keys) {
 		for _, i := range ix.byStem[key] {
 			c := get(i)
