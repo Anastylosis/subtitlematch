@@ -319,3 +319,11 @@ func TestMatch_LettersInTheMiddle(t *testing.T) {
 		{"Side A - Quiet Harbor", "Side B - Quiet Harbor"},
 	})
 }
+
+func TestMatch_NumbersStuckToAWord(t *testing.T) {
+	neverConfirmed(t, [][2]string{
+		{"qzxu1234 Quiet Harbor Lights", "QZXU-1235 Quiet Harbor Lights"},
+		{"qzxu1234 Quiet Harbor Lights", "qzxu1235 Quiet Harbor Lights"},
+		{"Quiet Harbor Lights p1", "Quiet Harbor Lights p2"},
+	})
+}

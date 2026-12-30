@@ -28,8 +28,8 @@ var (
 	// "[Kumo] Quiet Harbor": a site or a release group.
 	siteRe       = regexp.MustCompile(`^\s*\[[^\[\]]*\]`)
 	yearNumberRe = regexp.MustCompile(`^(19|20)\d\d#$`)
-	// "session12".
-	stuckNumberRe = regexp.MustCompile(`^([a-z]{3,})(\d{1,3})$`)
+	// "session12", "p1", "qzxu1234".
+	stuckNumberRe = regexp.MustCompile(`^([a-z]+)(\d{1,7})$`)
 )
 
 // swappedWord reports that one name has a word in the place where the other has
@@ -74,10 +74,10 @@ func stuckNumbers(a, b []string) bool {
 	numbered := func(words []string) map[string]string {
 		out := map[string]string{}
 		for i, w := range words {
-			if i+1 < len(words) && len(words[i+1]) <= 4 && strings.HasSuffix(words[i+1], "#") {
+			if i+1 < len(words) && strings.HasSuffix(words[i+1], "#") && !yearNumberRe.MatchString(words[i+1]) {
 				w += strings.TrimSuffix(words[i+1], "#")
 			}
-			if m := stuckNumberRe.FindStringSubmatch(w); m != nil {
+			if m := stuckNumberRe.FindStringSubmatch(w); m != nil && !yearNumberRe.MatchString(m[2]+"#") {
 				out[m[1]] = strings.TrimLeft(m[2], "0")
 			}
 		}
