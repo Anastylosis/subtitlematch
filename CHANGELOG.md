@@ -4,6 +4,33 @@ What changed in each release of subtitlematch, newest first. Breaking changes
 come with before/after code in the upgrade notes where the repo has them;
 how this file is kept is in [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release).
 
+## v0.4.1 (2026-12-30) — fewer wrong confirmations, and MIT
+
+The API is the same, and so are `Tokens`, `Codes` and `Keys`: nothing stored needs a reindex.
+
+**No longer `Confirmed`**, but `Likely` at best:
+
+- Names that differ only in `Ⅱ` and `Ⅲ`, or `①` and `②`. They counted as one filename and
+  were confirmed without a runtime
+- One shared code with another scene or part beside it: `QZX-123 Scene 1` and `QZX-123 Scene 2`
+- Different numbers in different places (`05 Quiet Harbor`, `Quiet Harbor 06`), Roman ones
+  in the middle of a name, `Part A` and `Side A` at its start, `p1` and `p2`, and digits of
+  other scripts
+- A number that only the filename has, when the title fits as well
+- `qzxu1234` and `qzxu1235`
+- Names that end in two different ids or copy numbers: `[aB3dE5gH7jK]`, `(2)`. Two
+  downloads of one video are `Likely` now too
+- `Full Video` and `Season 01 Episode 02` without a runtime: they say no more than `01`
+
+**Fixed**
+
+- In a library with common words, one subtitle could be `Confirmed` in one run and `Likely`
+  in the next
+- `Conflicts` sets `Different` for two dates, so that a daily show keeps both subtitles
+- `Runtime` and `DetectLanguage` read a UTF-16 file with a stray byte at its end
+
+The license is MIT. Releases up to v0.4.0 stay under the GPL.
+
 ## v0.4.0 (2026-12-23) — typed reasons, and common words no longer confirm
 
 The API changes: see [upgrading to v0.4](docs/upgrading-to-v0.4.md).
