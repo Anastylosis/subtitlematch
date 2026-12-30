@@ -365,3 +365,15 @@ func TestMatch_LibraryWithoutAWord(t *testing.T) {
 		t.Errorf("%v", m.Best().Explain())
 	}
 }
+
+func TestMatch_CommonWordsSameEveryRun(t *testing.T) {
+	ix := NewIndex([]SceneRef{scene("1", "Velvet Harbor Lantern", "", mins(20, 0))},
+		IndexOptions{Library: &WordCounts{Scenes: 3000, With: map[string]int{"velvet": 90, "harbor": 80, "lantern": 2500}}})
+	seen := map[Verdict]int{}
+	for range 200 {
+		seen[ix.Match(Subtitle{Stem: "Velvet Harbor Lantern 1080p x", Runtime: mins(19, 50)}, MatchOptions{}).Verdict]++
+	}
+	if len(seen) != 1 {
+		t.Errorf("one subtitle got %v", seen)
+	}
+}

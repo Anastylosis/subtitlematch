@@ -26,7 +26,7 @@ func (ix *Index) commonWords(c *Candidate, content map[string]bool) bool {
 		scene = c.entry.stemContent
 	}
 	expected := n
-	for w := range content {
+	for _, w := range sortedKeys(content) { // the order changes the last digit
 		if scene[w] {
 			expected *= float64(with(w)) / n
 		}
