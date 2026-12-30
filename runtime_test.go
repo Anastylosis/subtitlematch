@@ -1,6 +1,7 @@
 package subtitlematch
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -125,5 +126,19 @@ func TestRuntime_OldLineEndings(t *testing.T) {
 func TestRuntimeFit_SubtitleOutlivesShortClip(t *testing.T) {
 	if fit, _ := RuntimeFit(45*time.Second, 30*time.Second); fit != 0 {
 		t.Errorf("fit = %v, want 0", fit)
+	}
+}
+
+func TestRuntime_UTF16WithAStrayByte(t *testing.T) {
+	file := []byte{0xFF, 0xFE}
+	for _, r := range "1\n00:00:01,000 --> 00:19:50,000\nHello\n" {
+		file = append(file, byte(r), 0)
+	}
+	if d, err := Runtime(bytes.NewReader(append(file, '\n'))); err != nil || d != 19*time.Minute+50*time.Second {
+		t.Errorf("%v, %v", d, err)
+	}
+	broken := errors.New("broken")
+	if _, err := Runtime(io.MultiReader(bytes.NewReader(file), iotest.ErrReader(broken))); !errors.Is(err, broken) {
+		t.Errorf("a real error: %v", err)
 	}
 }

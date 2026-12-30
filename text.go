@@ -55,8 +55,12 @@ func (u *utf16Reader) Read(p []byte) (int, error) {
 	}
 	for len(u.pending) < len(p) && u.err == nil {
 		var unit [2]byte
-		if _, err := io.ReadFull(u.src, unit[:]); err != nil {
-			u.err = err
+		for i := range unit { // half a character at the end is no error
+			if unit[i], u.err = u.src.ReadByte(); u.err != nil {
+				break
+			}
+		}
+		if u.err != nil {
 			break
 		}
 		r := rune(u.order.Uint16(unit[:]))
