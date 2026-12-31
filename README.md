@@ -3,7 +3,7 @@
 [![CI](https://github.com/Anastylosis/subtitlematch/actions/workflows/ci.yml/badge.svg)](https://github.com/Anastylosis/subtitlematch/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/Anastylosis/subtitlematch/branch/master/graph/badge.svg)](https://codecov.io/gh/Anastylosis/subtitlematch)
 [![Go Reference](https://pkg.go.dev/badge/github.com/Anastylosis/subtitlematch.svg)](https://pkg.go.dev/github.com/Anastylosis/subtitlematch)
-[![Go Report Card](https://goreportcard.com/badge/github.com/Anastylosis/subtitlematch)](https://goreportcard.com/report/github.com/Anastylosis/subtitlematch)
+[![Release](https://img.shields.io/github/v/release/Anastylosis/subtitlematch)](https://github.com/Anastylosis/subtitlematch/releases/latest)
 
 Matches loose subtitle files to the videos they belong to, when the two names
 share almost nothing.
@@ -68,7 +68,7 @@ It answers with a `Verdict`, not a boolean:
 `Ambiguous` is the point: a caller can decline to act rather than guess, because
 moving a subtitle onto the wrong video is worse than leaving it alone.
 
-## Scope
+## What it covers
 
 Nothing here touches a media manager, database or filesystem. The input is
 filenames, durations and subtitle contents; the output is a verdict per
